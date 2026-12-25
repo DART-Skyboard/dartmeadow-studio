@@ -2,154 +2,54 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>DART Meadow Studio</title>
-<meta name="description" content="DART Meadow Studio is the game development division of DART Meadow and Radical Deepscale LLC, and the maker of Journey of the Skyboard.">
+<meta name="description" content="Film and game productions. An independent studio, part of Radical Deepscale LLC.">
 <link rel="canonical" href="https://dartmeadow.studio/">
-<meta name="theme-color" content="#1A1030">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="DART Meadow Studio">
 <meta property="og:title" content="DART Meadow Studio">
-<meta property="og:description" content="The game development division of DART Meadow. Now playable: Journey of the Skyboard.">
+<meta property="og:description" content="Film and game productions. An independent studio, part of Radical Deepscale LLC.">
 <meta property="og:url" content="https://dartmeadow.studio/">
-<meta property="og:image" content="https://dartmeadow.studio/img/share.jpg">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
+<meta property="og:image" content="https://dartmeadow.studio/img/share.jpg?v=2">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="img/favicon.ico" sizes="any">
-<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
-<link rel="preload" href="fonts/anybody.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=1">
+<link rel="icon" href="/img/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
+<link rel="preload" href="/fonts/anybody.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css?v=2">
+<noscript><style>.menu-btn{display:none}.nojs{display:flex}</style></noscript>
+<script src="/stage.js?v=2" defer></script>
+<script src="/site.js?v=2" defer></script>
 </head>
-<body>
+<body data-page="home" data-scene="bird">
 <a class="skip" href="#main">Skip to content</a>
-
+<canvas id="stage" aria-hidden="true"></canvas>
 <header class="bar">
-  <a class="brand" href="#top">DART Meadow Studio</a>
-  <nav aria-label="Main">
-    <a href="#game">The game</a>
-    <a href="#making">Making it</a>
-    <a href="#people">People</a>
-    <a href="#contact">Contact</a>
-  </nav>
+<a class="brand" href="/">DART Meadow Studio</a>
+<ul class="nojs"><li><a href="/">Home</a></li><li><a href="/projects/">Projects</a></li><li><a href="/studio/">Studio</a></li><li><a href="/people/">People</a></li><li><a href="/contact/">Contact</a></li></ul>
+<button class="menu-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="menu">Menu<i aria-hidden="true"></i></button>
 </header>
-
+<dialog id="menu" aria-label="Menu">
+<button class="menu-btn close-btn" type="button">Close<i aria-hidden="true"></i></button>
+<nav aria-label="Main"><ul class="menu-nav"><li><a href="/" data-scene="bird">Home</a></li><li><a href="/projects/" data-scene="board">Projects</a></li><li><a href="/studio/" data-scene="tree">Studio</a></li><li><a href="/people/" data-scene="person">People</a></li><li><a href="/contact/" data-scene="meadow">Contact</a></li></ul></nav>
+<ul class="menu-out">
+<li><a href="https://dartmeadow.artstation.com/">ArtStation</a></li>
+<li><a href="https://github.com/DART-Skyboard">GitHub</a></li>
+<li><a href="https://extensions.blender.org/author/6230/">Blender extensions</a></li>
+<li><a href="https://radicaldeepscale.com/">Radical Deepscale</a></li>
+</ul>
+</dialog>
 <main id="main">
-  <section class="hero" id="top">
-    <img class="hero-art" src="img/hero.webp" width="1920" height="1080" fetchpriority="high" alt="Ariel, a pilot with long black hair and dark flight clothes, sitting on a boulder in a red desert under a starry sky.">
-    <div class="hero-copy">
-      <h1><img src="img/logo-light.svg" width="1997" height="525" alt="DART Meadow: Journey of the Skyboard"></h1>
-      <p>Build a skyboard. Ride it off one planet and onto the next.</p>
-      <div class="actions">
-        <a class="btn btn-main" href="https://dartmeadow.space/">Play in your browser</a>
-        <a class="btn btn-line" href="#game">See the game</a>
-      </div>
-    </div>
-  </section>
+<section class="home">
+<h1><span>DART Meadow</span> <span>Studio</span></h1>
+<div class="home-row">
+<p>Film and game productions, and the tools to make them.</p>
+<a class="btn" href="/projects/">See the projects</a>
+</div>
+</section>
 
-  <section class="intro">
-    <p>DART Meadow Studio is the game development division of DART Meadow and Radical Deepscale LLC. It is a small, independent studio with one game in production and one person making it.</p>
-  </section>
-
-  <section class="game" id="game">
-    <div class="game-head">
-      <h2>Journey of the Skyboard</h2>
-      <div class="game-text">
-        <p>A zero-gravity flight game that runs from the solar system to neighbouring stars, the Milky Way and the galaxies past it. You design the board, pick its alloy and staff, then fly it.</p>
-        <p>Drop into an atmosphere, land, step off and walk. Visit the Bird Temple, an intergalactic ship, or head home to a cliffside house on Solenne.</p>
-      </div>
-      <dl class="facts">
-        <div><dt>Play it on</dt><dd>Any modern browser, on desktop, tablet or phone</dd></div>
-        <div><dt>Modes</dt><dd>Single-player story, or one shared online world</dd></div>
-        <div><dt>Price</dt><dd>Free, with optional support</dd></div>
-        <div><dt>Status</dt><dd>Playable now and still in development</dd></div>
-      </dl>
-    </div>
-    <div class="reel" tabindex="0" role="region" aria-label="Screenshots from the game. Scroll sideways to see more.">
-      <figure><img loading="lazy" src="img/bubble.webp" width="1440" height="900" alt="A pilot on a red skyboard inside a rainbow-edged bubble, with golden light streaming around it."><figcaption>Inside the travel bubble, close to a star</figcaption></figure>
-      <figure><img loading="lazy" src="img/mars-shield.webp" width="1440" height="900" alt="A pilot and skyboard hovering inside a pale green shield above the red plains of Mars."><figcaption>Shield up over Mars</figcaption></figure>
-      <figure><img loading="lazy" src="img/two-stars.webp" width="1440" height="900" alt="A pale star and an orange star behind the dark edge of a planet."><figcaption>A system with two suns</figcaption></figure>
-      <figure><img loading="lazy" src="img/solenne-night.webp" width="1440" height="900" alt="A pilot standing on a dark skyboard high above a planet at night, with a band of stars overhead."><figcaption>Night flight above Solenne</figcaption></figure>
-      <figure><img loading="lazy" src="img/moon.webp" width="1440" height="900" alt="A skyboard flying low over a cratered grey surface toward a bright sun."><figcaption>Low over the Moon</figcaption></figure>
-      <figure><img loading="lazy" src="img/mansion.webp" width="1440" height="900" alt="A skyboard approaching a long glass and timber house on a snowy coast."><figcaption>Coming home to the house on Solenne</figcaption></figure>
-    </div>
-    <p class="note">Captured on a tablet and a phone during development.</p>
-  </section>
-
-  <section class="making" id="making">
-    <img loading="lazy" src="img/mansion-model.webp" width="1600" height="900" alt="3D model of a modern house built into a sea cliff, with a pool on the lower deck.">
-    <div class="making-text">
-      <h2>Made for the browser, by hand</h2>
-      <p>Characters are sculpted in Nomad Sculpt on a tablet and finished in Blender. The planets, water, atmosphere, hair and lighting run on WebGPU through three.js, so there is nothing to install.</p>
-      <p>The cliff house pictured here is a location from the game, shown as a model before it went in.</p>
-      <p>The game builds on published research and open-source work, and it credits all of it.</p>
-      <ul class="links">
-        <li><a href="https://github.com/dartsolarpunk/dartmeadow-space/blob/main/CREDITS.md">Game credits and sources</a></li>
-        <li><a href="https://dartmeadow.artstation.com/">Artwork on ArtStation</a></li>
-        <li><a href="https://extensions.blender.org/author/6230/">Free Blender extensions</a></li>
-      </ul>
-    </div>
-  </section>
-
-  <section class="people" id="people">
-    <div class="portrait">
-      <div class="frame" data-view="photo">
-        <img class="p-photo" loading="lazy" src="img/justin-photo.webp" width="900" height="900" alt="Justin Venable, close portrait photograph.">
-        <img class="p-avatar" loading="lazy" src="img/justin-avatar.webp" width="900" height="900" alt="3D character of Justin Venable in a black flight suit, arms crossed, in front of red cliffs.">
-      </div>
-      <div class="switch" role="group" aria-label="Choose portrait">
-        <button type="button" data-set="photo" aria-pressed="true">Photo</button>
-        <button type="button" data-set="avatar" aria-pressed="false">3D character</button>
-      </div>
-    </div>
-    <div class="bio">
-      <h2>Justin Venable</h2>
-      <p class="role">Founder and chief executive officer</p>
-      <p>Justin founded Radical Deepscale and DART Meadow in 2020 and builds the game himself. He describes himself as a mathematician, chemist and composer, and he trained in media arts and animation at the Art Institute International in Fort Lauderdale.</p>
-      <p>Outside the game he develops the LEATR neural architecture, the Autumn AI system, and a set of engineering and scientific visualisation tools.</p>
-      <ul class="links">
-        <li><a href="https://radicaldeepscale.com/executive-board">Executive profile</a></li>
-        <li><a href="https://dartmeadow.artstation.com/">ArtStation</a></li>
-        <li><a href="https://github.com/DART-Skyboard">GitHub</a></li>
-      </ul>
-    </div>
-    <div class="roll">
-      <h3>Full studio credits</h3>
-      <dl>
-        <div><dt>Game design</dt><dd>Justin Venable</dd></div>
-        <div><dt>Programming</dt><dd>Justin Venable</dd></div>
-        <div><dt>Character sculpting</dt><dd>Justin Venable</dd></div>
-        <div><dt>Worlds and environments</dt><dd>Justin Venable</dd></div>
-        <div><dt>Build and release</dt><dd>Justin Venable</dd></div>
-        <div><dt>This list</dt><dd>Will get longer</dd></div>
-      </dl>
-    </div>
-  </section>
-
-  <section class="contact" id="contact">
-    <h2>Say hello</h2>
-    <p>Press, partners, players with a bug to report: it all reaches Justin.</p>
-    <a class="mail" href="mailto:justin@dartmeadow.com">justin@dartmeadow.com</a>
-  </section>
 </main>
-
-<footer>
-  <p>DART Meadow Studio is part of Radical Deepscale LLC.</p>
-  <ul>
-    <li><a href="https://dartmeadow.space/">Play the game</a></li>
-    <li><a href="https://dartmeadow.com/">DART Meadow</a></li>
-    <li><a href="https://radicaldeepscale.com/">Radical Deepscale</a></li>
-    <li><a href="https://dartmeadow.space/privacy.html">Game privacy policy</a></li>
-  </ul>
-  <p>© 2026 Radical Deepscale LLC. This site sets no cookies.</p>
-</footer>
-<script>
-document.querySelectorAll('.switch button').forEach(function(b){
-  b.addEventListener('click',function(){
-    document.querySelector('.frame').dataset.view=b.dataset.set;
-    document.querySelectorAll('.switch button').forEach(function(o){o.setAttribute('aria-pressed',o===b)});
-  });
-});
-</script>
 </body>
 </html>

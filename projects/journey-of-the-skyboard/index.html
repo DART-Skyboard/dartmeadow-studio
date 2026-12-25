@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Journey of the Skyboard | DART Meadow Studio</title>
+<meta name="description" content="A zero-gravity flight game you play in the browser. Build a skyboard and fly it from planet to planet.">
+<link rel="canonical" href="https://dartmeadow.studio/projects/journey-of-the-skyboard/">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="DART Meadow Studio">
+<meta property="og:title" content="Journey of the Skyboard | DART Meadow Studio">
+<meta property="og:description" content="A zero-gravity flight game you play in the browser. Build a skyboard and fly it from planet to planet.">
+<meta property="og:url" content="https://dartmeadow.studio/projects/journey-of-the-skyboard/">
+<meta property="og:image" content="https://dartmeadow.studio/img/share.jpg?v=2">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/img/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
+<link rel="preload" href="/fonts/anybody.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css?v=2">
+<noscript><style>.menu-btn{display:none}.nojs{display:flex}</style></noscript>
+<script src="/stage.js?v=2" defer></script>
+<script src="/site.js?v=2" defer></script>
+</head>
+<body data-page="game" data-scene="board2">
+<a class="skip" href="#main">Skip to content</a>
+<canvas id="stage" aria-hidden="true"></canvas>
+<header class="bar">
+<a class="brand" href="/">DART Meadow Studio</a>
+<ul class="nojs"><li><a href="/">Home</a></li><li><a href="/projects/">Projects</a></li><li><a href="/studio/">Studio</a></li><li><a href="/people/">People</a></li><li><a href="/contact/">Contact</a></li></ul>
+<button class="menu-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="menu">Menu<i aria-hidden="true"></i></button>
+</header>
+<dialog id="menu" aria-label="Menu">
+<button class="menu-btn close-btn" type="button">Close<i aria-hidden="true"></i></button>
+<nav aria-label="Main"><ul class="menu-nav"><li><a href="/" data-scene="bird">Home</a></li><li><a href="/projects/" data-scene="board">Projects</a></li><li><a href="/studio/" data-scene="tree">Studio</a></li><li><a href="/people/" data-scene="person">People</a></li><li><a href="/contact/" data-scene="meadow">Contact</a></li></ul></nav>
+<ul class="menu-out">
+<li><a href="https://dartmeadow.artstation.com/">ArtStation</a></li>
+<li><a href="https://github.com/DART-Skyboard">GitHub</a></li>
+<li><a href="https://extensions.blender.org/author/6230/">Blender extensions</a></li>
+<li><a href="https://radicaldeepscale.com/">Radical Deepscale</a></li>
+</ul>
+</dialog>
+<main id="main">
+<section class="lead">
+<h1>Journey of the Skyboard</h1>
+<p>Build a skyboard. Ride it off one planet and onto the next.</p>
+<div class="row"><a class="btn" href="https://dartmeadow.space/">Play in your browser</a><a class="back" href="/projects/">All projects</a></div>
+</section>
+<section class="split">
+<div class="prose"><p>A zero-gravity flight game that runs from the solar system to neighboring stars, the Milky Way and the galaxies past it. You design the board, pick its alloy and staff, then fly it.</p>
+<p>Drop into an atmosphere, land, step off and walk. Visit the Bird Temple, an intergalactic ship, or head home to a cliffside house on Solenne.</p></div>
+<dl class="facts">
+<div><dt>Play it on</dt><dd>A current browser on desktop, tablet or phone</dd></div>
+<div><dt>Modes</dt><dd>Single-player story, or one shared online world</dd></div>
+<div><dt>Price</dt><dd>Free, with optional support</dd></div>
+<div><dt>Built with</dt><dd>WebGPU and three.js</dd></div>
+</dl>
+</section>
+<section class="shots">
+<div class="reel" tabindex="0" role="region" aria-label="Screenshots. Scroll sideways to see more.">
+<figure><img loading="lazy" src="/img/bubble.webp" width="1440" height="900" alt="A pilot on a red skyboard inside a rainbow-edged bubble, with golden light streaming around it."><figcaption>Inside the travel bubble, close to a star</figcaption></figure><figure><img loading="lazy" src="/img/mars-shield.webp" width="1440" height="900" alt="A pilot and skyboard hovering inside a pale green shield above the red plains of Mars."><figcaption>Shield up over Mars</figcaption></figure><figure><img loading="lazy" src="/img/two-stars.webp" width="1440" height="900" alt="A pale star and an orange star behind the dark edge of a planet."><figcaption>A system with two suns</figcaption></figure><figure><img loading="lazy" src="/img/solenne-night.webp" width="1440" height="900" alt="A pilot standing on a dark skyboard high above a planet at night, with a band of stars overhead."><figcaption>Night flight above Solenne</figcaption></figure><figure><img loading="lazy" src="/img/moon.webp" width="1440" height="900" alt="A skyboard flying low over a cratered gray surface toward a bright sun."><figcaption>Low over the Moon</figcaption></figure><figure><img loading="lazy" src="/img/mansion.webp" width="1440" height="900" alt="A skyboard approaching a long glass and timber house on a snowy coast."><figcaption>Coming home to the house on Solenne</figcaption></figure>
+</div>
+<div class="reel-nav"><button type="button" data-reel="prev">Previous</button><button type="button" data-reel="next">Next</button></div>
+</section>
+<section class="end">
+<h2>Credits</h2>
+<dl class="roll"><div><dt>Game design</dt><dd>Justin Venable</dd></div><div><dt>Programming</dt><dd>Justin Venable</dd></div><div><dt>Character sculpting</dt><dd>Justin Venable</dd></div><div><dt>Worlds and environments</dt><dd>Justin Venable</dd></div><div><dt>Build and release</dt><dd>Justin Venable</dd></div></dl>
+<p>The game also builds on published research and open-source work. <a href="https://github.com/dartsolarpunk/dartmeadow-space/blob/main/CREDITS.md">Read the full sources</a>.</p>
+</section>
+<footer class="foot">
+<ul><li><a href="/">Home</a></li><li><a href="/projects/">Projects</a></li><li><a href="/studio/">Studio</a></li><li><a href="/people/">People</a></li><li><a href="/contact/">Contact</a></li></ul>
+<p>DART Meadow Studio is part of Radical Deepscale LLC. © 2026. No cookies on this site.</p>
+</footer>
+</main>
+</body>
+</html>
