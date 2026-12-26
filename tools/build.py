@@ -2,7 +2,7 @@
 """Writes the site's HTML pages. Run from the repo root after editing: python3 tools/build.py
 The shared parts (head, header, menu, footer) are here once; each page's own content is in PAGES."""
 import pathlib
-V='5'   # raise this when style.css, site.js or stage.js changes
+V='6'   # raise this when style.css, site.js or stage.js changes
 SITE='https://dartmeadow.studio'
 NAV=[('/','Home','bird'),('/projects/','Projects','board'),('/studio/','Studio','tree'),('/people/','People','person'),('/contact/','Contact','meadow')]
 nav=lambda s=False:''.join(f'<li><a href="{u}"'+(f' data-scene="{c}"' if s else '')+f'>{t}</a></li>' for u,t,c in NAV)
@@ -42,7 +42,12 @@ def page(path,title,desc,name,scene,main,foot=True,robots=''):
 <meta property="og:image" content="{SITE}/img/share.jpg?v={V}">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/img/favicon.ico" sizes="any">
-<link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
+<link rel="apple-touch-icon" href="/img/apple-touch-icon.png?v={V}">
+<link rel="manifest" href="/manifest.webmanifest?v={V}">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="DART Meadow Studio">
 <link rel="preload" href="/fonts/anybody.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css?v={V}">
 <noscript><style>.menu-btn{{display:none}}.nojs{{display:flex}}</style></noscript>

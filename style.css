@@ -4,7 +4,8 @@
   color-scheme:dark;
   --ink:#F1EFFF;--soft:#B4B0D6;--line:#34305C;
   --key:#FF3D8F;--on-key:#1A0010; /* each page takes its accent from the light on its sculpture */
-  --gut:clamp(1.25rem,4.5vw,4.5rem);--cut:clamp(1.5rem,5vw,5rem);
+  --gut:max(clamp(1.25rem,4.5vw,4.5rem),env(safe-area-inset-left),env(safe-area-inset-right));--top:env(safe-area-inset-top,0px); /* installed as an app: clear the camera cutout and status bar */
+  --cut:clamp(1.5rem,5vw,5rem);
 }
 [data-page=projects]{--key:#FF7A45;--on-key:#210700}
 [data-page=game]{--key:#5AB8FF;--on-key:#00142B}
@@ -36,7 +37,7 @@ main{position:relative;z-index:1;transition:opacity .2s}
 main.leaving,.menu-open main,.menu-open .bar{opacity:0}
 .menu-open{overflow:hidden}
 
-.bar{position:fixed;z-index:4;inset:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.9rem var(--gut);pointer-events:none;background:linear-gradient(rgba(0,0,0,.75) 25%,transparent)}
+.bar{position:fixed;z-index:4;inset:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:calc(.9rem + var(--top)) var(--gut) .9rem;pointer-events:none;background:linear-gradient(rgba(0,0,0,.75) 25%,transparent)}
 .bar>*{pointer-events:auto}
 .brand{font-weight:800;font-stretch:135%;font-size:1.0625rem;text-decoration:none;padding:.7rem 0;white-space:nowrap}
 [data-page=home] .brand{visibility:hidden}
@@ -54,9 +55,9 @@ main.leaving,.menu-open main,.menu-open .bar{opacity:0}
 #menu::backdrop{background:none}
 @keyframes cut-in{from{clip-path:polygon(100% 0,100% 0,100% 0,160% 100%)}to{clip-path:polygon(-60% 0,100% 0,100% 100%,-60% 100%)}}
 @keyframes cut-out{from{clip-path:polygon(-60% 0,100% 0,100% 100%,-60% 100%)}to{clip-path:polygon(100% 0,100% 0,100% 0,160% 100%)}}
-.close-btn{position:fixed;z-index:1;top:.9rem;right:var(--gut)}
+.close-btn{position:fixed;z-index:1;top:calc(.9rem + var(--top));right:var(--gut)}
 .close-btn i{height:0;border-bottom:0}
-.menu-nav{display:flex;flex-direction:column;justify-content:center;min-height:100%;padding:5.5rem 0 1rem}
+.menu-nav{display:flex;flex-direction:column;justify-content:center;min-height:100%;padding:calc(5.5rem + var(--top)) 0 1rem}
 .menu-nav a{display:inline-block;padding:.06em 0;font-weight:850;font-stretch:80%;font-size:clamp(3rem,min(9.5vw,14.5vh),8.5rem);line-height:.98;letter-spacing:-.02em;text-decoration:none;transition:font-stretch .35s cubic-bezier(.2,.8,.2,1),color .2s}
 .menu-nav a:hover,.menu-nav a:focus-visible{font-stretch:135%;color:var(--key)}
 .menu-nav a[aria-current]:not(:hover,:focus-visible){color:var(--soft)}
@@ -69,7 +70,7 @@ main.leaving,.menu-open main,.menu-open .bar{opacity:0}
 .btn:focus-visible{clip-path:none}
 
 /* home */
-.home{display:flex;flex-direction:column;justify-content:flex-end;min-height:100vh;min-height:100svh;padding:6rem var(--gut) clamp(1.5rem,4vh,3rem)}
+.home{display:flex;flex-direction:column;justify-content:flex-end;min-height:100vh;min-height:100svh;padding:6rem var(--gut) calc(clamp(1.5rem,4vh,3rem) + env(safe-area-inset-bottom,0px))}
 .home h1{font-size:clamp(3rem,min(11.6vw,24vh),15rem);font-stretch:118%;line-height:.86;letter-spacing:-.03em}
 .home h1 span{display:block}
 .home-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:1.25rem 3rem;margin-top:clamp(1.25rem,3.5vh,2.5rem)}
