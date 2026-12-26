@@ -118,14 +118,14 @@ function step(dt){
     if(!atCard){atCard=true;ox=oy=0;wait=1.8;setHit(false)}
     if((wait-=dt)<0){if(Math.random()<.4)sip=1.8;else{ox=(Math.random()-.5)*S*.42;oy=(Math.random()-.5)*S*.16;tyaw=Math.random()<.3?-tyaw:tyaw}wait=1.6+Math.random()*2.4}
     tx=pc.x+ox;ty=pc.y+oy;
-  }else if(nest&&(pc=nestAt())&&trips<=0){
+  }else if(nest&&(pc=nestAt())&&trips<=0&&(home||wait<=0)){
     if(!home){home=true;wait=4+Math.random()*2.5;setHit(false);free=false}
     tx=pc.x;ty=pc.y;
     if(Math.hypot(x-tx,y-ty)<30&&(wait-=dt)<0){home=false;trips=3+(Math.random()*2|0);wait=0}
   }else{
     if(home){home=false;wait=0}
     if(atCard){atCard=false;wait=0}
-    if(!over&&(wait-=dt)<0){setHit(false);free=false;roam();visits++;if(--trips<0)trips=0}
+    if(!over&&(wait-=dt)<0&&!(trips<=0&&nestAt())){setHit(false);free=false;roam();visits++;if(--trips<0)trips=0}
   }
   if(sip>0)sip-=dt;
   /* a carrot runs ahead at a flyable speed and the bird chases it on a spring */
