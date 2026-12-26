@@ -99,10 +99,11 @@ function perchAt(){if(!perch||!perch.isConnected)return null;var r=perch.getBoun
 /* the nest: rest there, leave for a few stops around the page, return */
 function nestAt(){if(!nest)return null;var r=nest.getBoundingClientRect();if(!r.width||r.top<40||r.bottom>innerHeight-10)return null;nestS=Math.max(.42,Math.min(1,r.height*1.18/S));return {x:r.left+r.width/2,y:r.top+r.height*.33}}
 function roam(){
-  var best=null,bs=-1e9,mx=Math.min(110,innerWidth*.2);
+  var nc=nest&&nest.parentElement.getBoundingClientRect(),best=null,bs=-1e9,mx=Math.min(110,innerWidth*.2);
   for(var i=0;i<26;i++){
     var px=mx+Math.random()*(innerWidth-2*mx),py=90+Math.random()*(innerHeight-270);
     var far=Math.hypot(px-x,py-y),edge=Math.abs(px/innerWidth-.5)*2,s=(isFree(px,py)?6:0)-busyText(px,py)*2+edge*1.6+Math.min(far/500,1)*1.5+Math.random();
+    if(nc&&trips!==1&&py>nc.top-70&&py<nc.bottom+40)s-=9; /* really leave the card; only the last stop may be near it */
     if(s>bs){bs=s;best=[px,py]}
   }
   tx=best[0];ty=best[1];wait=3.2+Math.random()*3.6;sip=0;
