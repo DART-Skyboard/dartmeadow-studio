@@ -18,13 +18,18 @@ def edges(L,n,ang=.45):
         if len(e): A.append(m.vertices[e[:,0]]);B.append(m.vertices[e[:,1]]);NN.append(m.vertex_normals[e[:,0]])
     A=np.vstack(A);B=np.vstack(B);NN=np.vstack(NN);l=np.linalg.norm(A-B,axis=1);i=np.random.choice(len(l),n,p=l/l.sum());t=np.random.rand(n,1);return A[i]*(1-t)+B[i]*t,NN[i]
 np.random.seed(3)
-# hummingbird (his sculpt). k = how far out on the wing a point sits
+# hummingbird (his sculpt). The wings are unfolded to a neutral spread pose (span = x, chord = z, leading edge forward)
+# so the shader can beat them the way a hovering hummingbird does. k = distance along the wing, 0 on the body.
 L=load('/mnt/user-data/uploads/d2b12705-DART_Meadow_HummingBird_Export.glb')
-P,N,_=sample(L,NP+9000)
-sh=np.array([0,-.75,.2]);wing=(np.abs(P[:,0])>.55)&(P[:,1]>-1.5)
-P=np.vstack([P,P[wing][:4000]]);N=np.vstack([N,N[wing][:4000]]);wing=(np.abs(P[:,0])>.55)&(P[:,1]>-1.5)
-k=np.where(wing,np.clip((np.abs(P[:,0])-.55)/2.36,0,1),0)
-c=np.array([0,-3.6,-.6]);s=.40;save('bird',(P-c)*s,N,.45+.55*np.random.rand(len(P)),k)
+P,N,I=sample(L,150000);P=(P-np.array([0,-3.6,-.6]))*.4
+sd=np.sign(P[:,0]);M=P*[1,1,1];M[:,0]=np.abs(M[:,0]);NM=N.copy();NM[:,0]*=sd
+root=np.array([.2,1.1,-.05]);B=np.array([[.56,.41,-.72],[-.35,.9,.25],[0,0,0]]);B[1]-=B[0]*B[0].dot(B[1]);B[:2]/=np.linalg.norm(B[:2],axis=1)[:,None];B[2]=np.cross(B[1],B[0])
+q=(M-root)@B.T;wing=(q[:,0]>.13)&(np.abs(q[:,2])<.32)&(P[:,1]>.98)&(M[:,0]>.24)&(I==3)
+nq=NM@B.T;c0=np.polyval(np.polyfit(q[wing,0],q[wing,1],2),q[:,0])*.55
+W=np.c_[sd*(.2+q[:,0]),1.1+q[:,2]*.6,-.05+q[:,1]-c0];WN=np.c_[sd*nq[:,0],nq[:,2],nq[:,1]]
+P=np.where(wing[:,None],W,P);N=np.where(wing[:,None],WN,N);k=np.where(wing,np.clip(q[:,0]/q[wing,0].max(),.02,1),0)
+wi=np.flatnonzero(wing)[:19000];bi=np.flatnonzero(~wing)[:NP-len(wi)];i=np.r_[wi,bi];print('wing points',len(wi),'length',q[wing,0].max().round(2),'chord',W[wing,2].min().round(2),W[wing,2].max().round(2))
+save('bird',P[i],N[i],np.random.rand(len(i)),k[i])
 # skyboard
 L=load('/home/claude/src-space/skyboard_A.glb');P,N,_=sample(L,NP//2);E,EN=edges(L,NP//2+50)
 P=np.vstack([P,E]);v=np.r_[np.full(NP//2,.28),np.full(len(E),1.)];N=np.vstack([N,EN]);c=(P.max(0)+P.min(0))/2;P=(P-c)*.105

@@ -8,7 +8,7 @@ var hex=function(h){return [1,3,5].map(function(i){return parseInt(h.substr(i,2)
 /* d = desktop placement, m = phone placement: x,y in half-screens, s = size, yaw/pitch/roll in radians.
    lo = shaded side, hi = lit side, tip = accents. dof = how fast points blur away from the focal plane. */
 var SCENES={
-  bird:  {form:'bird',  mode:1,lo:'#3A22E0',hi:'#FF4D9A',tip:'#FFC27A',dof:.5, d:{x:.38,y:.05,s:1.02,yaw:-.62,pitch:.16,roll:-.2},m:{x:.06,y:.30,s:.64,yaw:-.62,pitch:.16,roll:-.2}},
+  bird:  {form:'bird',  mode:1,lo:'#3A22E0',hi:'#FF4D9A',tip:'#FFC27A',dof:.5, d:{x:.40,y:.36,s:1,yaw:-.62,pitch:.14,roll:-.1},m:{x:.08,y:.56,s:.56,yaw:-.62,pitch:.14,roll:-.1}},
   board: {form:'board', mode:2,lo:'#4A25D8',hi:'#FF6B3A',tip:'#FFE3C2',dof:.45,d:{x:.54,y:.12,s:1.12,yaw:-.5,pitch:.92,roll:-.42},m:{x:.04,y:.34,s:.66,yaw:-.5,pitch:.92,roll:-.35}},
   board2:{form:'board', mode:2,lo:'#1F3BE0',hi:'#5AB8FF',tip:'#FFFFFF',dof:.6, d:{x:.52,y:.04,s:1.25,yaw:-.35,pitch:1.05,roll:.42},m:{x:.05,y:.36,s:.62,yaw:-.35,pitch:1.05,roll:.95}},
   tree:  {form:'tree',  mode:3,lo:'#3350FF',hi:'#7FF0C6',tip:'#F4FFD6',dof:.3, d:{x:.45,y:-.02,s:.98,yaw:.3,pitch:.04,roll:0},m:{x:0,y:.38,s:.56,yaw:.3,pitch:.04,roll:0}},
@@ -16,7 +16,7 @@ var SCENES={
   meadow:{form:'meadow',mode:5,lo:'#4334F0',hi:'#C08BFF',tip:'#FFC98A',dof:.12,d:{x:0,y:-.30,s:1.65,yaw:.12,pitch:.2,roll:0},m:{x:0,y:-.42,s:1.15,yaw:.12,pitch:.26,roll:0}},
   lost:  {form:'bird',  mode:0,lo:'#3A22E0',hi:'#FF4D9A',tip:'#FFC27A',dof:.5, d:{x:0,y:0,s:1,yaw:0,pitch:0,roll:0},m:{x:0,y:0,s:1,yaw:0,pitch:0,roll:0}}
 };
-var MENU={d:{x:.46,y:0,k:.86},m:{x:.3,y:.02,k:1}};
+var MENU={d:{x:.46,y:0,k:.86},m:{x:.3,y:.02,k:1},bird:.33};
 
 var VS=`#version 300 es
 precision highp float;
@@ -24,28 +24,52 @@ layout(location=0) in vec3 aP;layout(location=1) in vec2 aV;layout(location=2) i
 layout(location=3) in vec3 bP;layout(location=4) in vec2 bV;layout(location=5) in vec3 bN;
 uniform float uT,uMix,uAsp,uPx,uScroll,uPtrF,uDofA,uDofB,uGain;
 uniform int uMA,uMB;
+uniform float uBeat,uBlur,uFan;uniform vec4 uSway; /* hummingbird: wing phase, shutter length, tail spread, body+tail swing */
 uniform mat3 uRA,uRB;uniform vec3 uOA,uOB;uniform vec2 uPtr;
 uniform vec3 uLoA,uHiA,uTipA,uLoB,uHiB,uTipB;
 out vec3 vC;out float vA;
 float h(float n){return fract(sin(n*12.9898)*43758.5453);}
-vec3 act(int m,vec3 p,vec2 v,float id){
-  float t=uT;
+const vec3 HEAD=vec3(0.,1.3,.15);
+/* Hovering flight: wings sweep forward and back in a flat figure eight and turn over at each end. Real ones beat far
+   faster than a screen can show, so every point is caught at its own moment within the shutter and the wing smears. */
+vec3 bird(vec3 p,vec2 v,float id,inout vec3 n,out float fast){
+  fast=0.;
+  if(v.y>0.){
+    float sd=p.x<0.?-1.:1.,ph=uBeat-h(id+.53)*uBlur-v.y*.4,s=abs(p.x)-.2,y=p.y-1.1,c=p.z+.05;n.x*=sd;
+    float al=1.571-.9*cos(ph),ca=cos(al),sa=sin(al),t=y*ca+c*sa;c=c*ca-y*sa;y=t;t=n.y*ca+n.z*sa;n.z=n.z*ca-n.y*sa;n.y=t;
+    float th=.16+.15*sin(2.*ph)+v.y*.12,ct=cos(th),st=sin(th);t=s*ct-y*st;y=s*st+y*ct;s=t;t=n.x*ct-n.y*st;n.y=n.x*st+n.y*ct;n.x=t;
+    float f=.1+1.02*sin(ph),cf=cos(f),sf=sin(f);t=s*cf-c*sf;c=s*sf+c*cf;s=t;t=n.x*cf-n.z*sf;n.z=n.x*sf+n.z*cf;n.x=t;
+    p=vec3(sd*(.2+s),1.1+y,c-.05);n.x*=sd;fast=abs(cos(ph))*v.y;
+  }else{
+    float t=smoothstep(.1,-1.5,p.y);p.x*=1.+uFan*t*1.25;
+    float w=max(0.,.2-p.y);p.x+=sin(uT*2.3+p.y*2.2)*.03*w;p.z+=cos(uT*1.9+p.y*1.8)*.035*w+sin(uBeat+p.y*7.)*.006*w;
+  }
+  float d=max(0.,1.2-p.y),w=max(0.,.2-p.y);
+  p.xz+=uSway.xy*d*.5+(uSway.zw-uSway.xy)*w*w*.24;p.y+=dot(uSway.xy,uSway.xy)*d*.12;
+  return p-HEAD;
+}
+vec3 act(int m,vec3 p,vec2 v,float id,inout vec3 n,out float fast){
+  float t=uT;fast=0.;
+  if(m==1)return bird(p,v,id,n,fast);
   if(m==0){float a=h(id)*6.283,z=h(id+.37)*2.-1.,r=1.2+3.6*pow(h(id+.71),.6);a+=t*.03/r;float q=sqrt(1.-z*z);return vec3(cos(a)*q*1.7,z,sin(a)*q)*r;}
-  if(m==1){
-    float k=v.y;
-    if(k>0.){float sd=sign(p.x),w=abs(p.x)-.22,a=sin(t*5.2-k*.9)*.5-.12;p.x=sd*(.22+w*cos(a));p.y+=w*sin(a)*1.25;p.z-=w*cos(t*5.2-k*.9)*.12;}
-    float tl=clamp(-p.y-.1,0.,2.2);p.x+=sin(t*1.5+p.y*1.9)*.07*tl;p.z+=cos(t*1.2+p.y*1.5)*.06*tl;
-    p.y+=sin(t*1.3)*.05;
-  }else if(m==2){p.y+=sin(t*.9+p.z*.5)*.03;}
+  if(m==2){p.y+=sin(t*.9+p.z*.5)*.03;}
   else if(m==3){float g=sin(t*.7+p.x*.9)+.5*sin(t*1.7+p.z*2.);p.x+=v.y*g*.05;p.y+=v.y*sin(t*2.6+id)*.006;p.z+=v.y*cos(t*.6+p.y)*.03;}
   else if(m==4){p.z+=sin(t*.8+p.y*1.4)*.015;}
   else if(m==5){float g=sin(p.x*1.1+p.z*.6-t*1.1)+.55*sin(p.x*2.7-p.z*1.9-t*1.9);p.x+=v.y*(.16+g*.15);p.y-=v.y*v.y*abs(g)*.05;}
   return p;
 }
-vec3 tint(int m,vec3 n,vec2 v,vec3 lo,vec3 hi,vec3 tip,out float a){
+vec3 tint(int m,vec3 n,vec2 v,vec3 lo,vec3 hi,vec3 tip,vec3 p,vec3 n0,float fast,out float a){
   float d=clamp(dot(n,normalize(vec3(-.45,.62,.64))),0.,1.),rim=pow(1.-abs(n.z),2.);
   vec3 c=mix(lo,hi,smoothstep(.05,.85,d));a=.75;
-  if(m==1){c=mix(c,tip,smoothstep(.55,1.,d)*.75+v.y*v.y*.35);c+=hi*rim*.35;a=n.z>-.05?1.:.2;}
+  if(m==1){
+    if(v.y>0.){float l=abs(dot(n,normalize(vec3(-.45,.62,.64))));c=mix(mix(lo,hi,.25+l*.6),tip,v.y*v.y*.55+l*l*.3);c*=1.2;a=1.-.5*fast;}
+    else{
+      c=mix(c,tip,smoothstep(.55,1.,d)*.55);c+=hi*rim*.35;a=n.z>-.05?1.:.2;
+      /* the throat only lights up when it turns to face you, like the real thing */
+      float g=smoothstep(.72,.95,p.y)*smoothstep(1.42,1.2,p.y)*smoothstep(-.1,.35,n0.z)*smoothstep(.34,.24,abs(p.x))*smoothstep(-.02,.1,p.z),e=pow(clamp(dot(n,normalize(vec3(-.25,.05,1.))),0.,1.),7.);
+      c=mix(c,mix(vec3(.05,.9,.62),vec3(.75,1.,.45),v.x)*(.35+1.5*e*(.4+v.x)),g*(.35+.65*e));
+    }
+  }
   else if(m==2){c=mix(c,tip,smoothstep(.6,1.,v.x));a=v.x>.6?1.:.6;}
   else if(m==3){c=mix(lo*(.8+d),mix(hi,tip,pow(v.x,6.)),step(.5,v.x));a=v.x>.5?.7:.8;}
   else if(m==4){c=mix(lo,hi,smoothstep(.12,.75,v.x))*(.35+v.x*1.1)+tip*rim*.5;a=.25+v.x*.75;}
@@ -55,11 +79,12 @@ vec3 tint(int m,vec3 n,vec2 v,vec3 lo,vec3 hi,vec3 tip,out float a){
 void main(){
   float id=float(gl_VertexID),r=h(id*.731+.1);
   float m=smoothstep(0.,1.,clamp(uMix*1.7-r*.7,0.,1.));
-  vec3 A=uRA*act(uMA,aP*3.,aV,r*97.)*uOA.z+vec3(uOA.x*uAsp*2.,uOA.y*2.,0.);
-  vec3 B=uRB*act(uMB,bP*3.,bV,r*97.)*uOB.z+vec3(uOB.x*uAsp*2.,uOB.y*2.,0.);
+  vec3 nA=aN+1e-5,nB=bN+1e-5;float fa,fb;
+  vec3 A=uRA*act(uMA,aP*3.,aV,r*97.,nA,fa)*uOA.z+vec3(uOA.x*uAsp*2.,uOA.y*2.,0.);
+  vec3 B=uRB*act(uMB,bP*3.,bV,r*97.,nB,fb)*uOB.z+vec3(uOB.x*uAsp*2.,uOB.y*2.,0.);
   vec3 p=mix(A,B,m);float e=m*(1.-m)*4.;
   p+=vec3(sin(p.y*1.7+r*5.),cos(p.x*1.5+r*4.),sin(p.x*1.3+p.y+r*6.))*e*(.25+.5*r);
-  float aa,ab;vec3 ca=tint(uMA,normalize(uRA*aN+1e-5),aV,uLoA,uHiA,uTipA,aa),cb=tint(uMB,normalize(uRB*bN+1e-5),bV,uLoB,uHiB,uTipB,ab);
+  float aa,ab;vec3 ca=tint(uMA,normalize(uRA*nA),aV,uLoA,uHiA,uTipA,aP*3.,aN,fa,aa),cb=tint(uMB,normalize(uRB*nB),bV,uLoB,uHiB,uTipB,bP*3.,bN,fb,ab);
   vec2 q=p.xy-uPtr;float f=exp(-dot(q,q)*5.)*uPtrF;p.xy+=q*f*1.1;p.z+=f*.5*(r-.3);
   float w=6.-p.z;
   gl_Position=vec4(p.x*3./uAsp,p.y*3.+uScroll*2.*w,0.,w);
@@ -80,12 +105,12 @@ var ptr={x:0,y:0,tx:0,ty:0,f:0,tf:0,nx:0,ny:0},drag={on:false,x:0,y:0,yaw:0,pitc
 function clone(p){return {x:p.x,y:p.y,s:p.s,yaw:p.yaw,pitch:p.pitch,roll:p.roll}}
 function target(sc){
   var p=clone(mobile?sc.m:sc.d);
-  if(menu){var q=mobile?MENU.m:MENU.d;if(sc.mode!==5){p.x=q.x;p.y=q.y;p.s*=q.k}}
+  if(menu){var q=mobile?MENU.m:MENU.d;if(sc.mode!==5){p.x=q.x;p.y=q.y+(sc.mode===1?MENU.bird:0);p.s*=q.k}}
   return p;
 }
 function load(name){
   if(bufs[name])return bufs[name];
-  return bufs[name]=fetch('/forms/'+name+'.bin').then(function(r){if(!r.ok)throw 0;return r.arrayBuffer()}).then(function(b){
+  return bufs[name]=fetch('/forms/'+name+'.bin?v=3').then(function(r){if(!r.ok)throw 0;return r.arrayBuffer()}).then(function(b){
     var g=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,g);gl.bufferData(gl.ARRAY_BUFFER,b,gl.STATIC_DRAW);return g;
   }).catch(function(e){delete bufs[name];throw e});
 }
@@ -109,8 +134,40 @@ function begin(item){
   if(!B){A={sc:SCENES.lost,buf:item.buf,pl:clone(SCENES.lost.d)}}else A=B;
   B=item;B.pl=target(B.sc);mix=still?1:0;drag.yaw*=.3;drag.pitch=0;attach();kick();
 }
-function rot(p){
-  var y=p.yaw+drag.yaw+(still?0:Math.sin(time*.31)*.1)+ptr.nx*.12,x=p.pitch+drag.pitch-ptr.ny*.06,z=p.roll;
+/* How the hummingbird flies: it hangs dead still, then darts, brakes with its tail and settles. The head leads and holds
+   its line; body and tail are dragged after it on springs. */
+var fly={x:0,y:0,z:0,vx:0,vy:0,vz:0,tx:0,ty:0,tz:0,yaw:0,vyaw:0,tyaw:0,roll:0,pitch:0,bx:0,bz:0,vbx:0,vbz:0,qx:0,qz:0,vqx:0,vqz:0,fan:0,beat:.6,wait:1.6,sip:0,calm:0};
+function dart(ax,ay){
+  var f=fly,w=mobile?.3:.62,h=mobile?.26:.42,x,y,n=0;
+  if(ax!==undefined){x=f.x+ax;y=f.y+ay}else do{x=(Math.random()*2-1)*w;y=(Math.random()*2-1)*h}while(Math.hypot(x-f.x,y-f.y)<w*.7&&++n<12);
+  f.tx=Math.max(-w,Math.min(w,x));f.ty=Math.max(-h,Math.min(h,y));f.tz=(Math.random()*2-1)*.55;
+  f.tyaw=Math.random()<.35?1.05+Math.random()*.35:(Math.random()-.5)*.7; /* now and then it turns to face the other way */
+  f.wait=1.4+Math.random()*2.4;f.sip=0;f.calm=.7;
+}
+function flight(dt){
+  var f=fly,n=Math.max(1,Math.ceil(dt/.009)),h=dt/n;
+  f.calm-=dt;
+  if((f.wait-=dt)<0){if(f.sip>0||Math.random()>.3)dart();else{f.sip=1.9;f.wait=2.2}}   /* or it feeds: short stabs forward and back */
+  if(f.sip>0)f.sip-=dt;
+  var facing=B.pl.yaw+f.yaw,stab=f.sip>0?Math.max(0,Math.sin(f.sip*9.5))*.16:0,sx=Math.sin(facing)*stab,sz=Math.cos(facing)*stab;
+  for(var i=0;i<n;i++){
+    var ax=170*(f.tx+sx-f.x)-19*f.vx,ay=170*(f.ty-stab*.2-f.y)-19*f.vy,az=90*(f.tz+sz-f.z)-15*f.vz;
+    f.vx+=ax*h;f.vy+=ay*h;f.vz+=az*h;f.x+=f.vx*h;f.y+=f.vy*h;f.z+=f.vz*h;
+    f.vyaw+=(120*(f.tyaw-f.yaw)-17*f.vyaw)*h;f.yaw+=f.vyaw*h;
+    var c=Math.cos(facing),s=Math.sin(facing),lx=ax*c-az*s,lz=ax*s+az*c;       /* push felt in the bird's own frame */
+    f.vbx+=(-80*f.bx-8*f.vbx-lx*1.1-f.vyaw*1.5)*h;f.bx+=f.vbx*h;f.vbz+=(-80*f.bz-8*f.vbz-lz*.85-Math.abs(ay)*.12)*h;f.bz+=f.vbz*h;
+    f.vqx+=(48*(f.bx-f.qx)-5.5*f.vqx)*h;f.qx+=f.vqx*h;f.vqz+=(48*(f.bz-f.qz)-5.5*f.vqz)*h;f.qz+=f.vqz*h;
+  }
+  var v=Math.hypot(f.vx,f.vy),e=Math.min(1,(Math.abs(f.bx)+Math.abs(f.bz))*1.5+v*.12);
+  f.fan+=(e-f.fan)*(1-Math.exp(-dt*(e>f.fan?16:3.2)));
+  f.roll+=(Math.max(-.5,Math.min(.5,-f.vx*.13))-f.roll)*(1-Math.exp(-dt*14));f.pitch+=(Math.max(-.3,Math.min(.3,-f.vy*.05))-f.pitch)*(1-Math.exp(-dt*14));
+  f.beat=(f.beat+dt*6.2832*(13.7+Math.min(5,v*1.4)))%6283.2;
+  /* it does not like being touched */
+  if(ptr.tf&&f.calm<0&&B.sc.mode===1){var asp=W/H,hx=B.pl.x*asp*2+f.x,hy=B.pl.y*2+f.y-.25*B.pl.s,dx=hx-ptr.tx*asp*2,dy=hy-ptr.ty*2,q=Math.hypot(dx,dy);if(q<.42*B.pl.s&&!drag.on){dart(dx/(q+.01)*.7,dy/(q+.01)*.5);if(Math.hypot(f.tx-f.x,f.ty-f.y)<.25)dart()}}
+}
+var lim=function(v,m){return Math.max(-m,Math.min(m,v))};
+function rot(p,sc){
+  var b=sc.mode===1&&!still?fly:null,y=p.yaw+drag.yaw+(still?0:Math.sin(time*.31)*.1)+ptr.nx*.12+(b?b.yaw:0),x=p.pitch+drag.pitch-ptr.ny*.06+(b?b.pitch:0),z=p.roll+(b?b.roll:0);
   var cy=Math.cos(y),sy=Math.sin(y),cx=Math.cos(x),sx=Math.sin(x),cz=Math.cos(z),sz=Math.sin(z);
   /* Rz * Rx * Ry, column major */
   return [cz*cy-sz*sx*sy, sz*cy+cz*sx*sy, -cx*sy,  -sz*cx, cz*cx, sx,  cz*sy+sz*sx*cy, sz*sy-cz*sx*cy, cx*cy];
@@ -132,12 +189,14 @@ function draw(now){
   var tg=target(B.sc),k=still?1:1-Math.exp(-dt*4.5);for(var i in tg)B.pl[i]+=(tg[i]-B.pl[i])*k;
   if(!drag.on){drag.yaw+=drag.vy;drag.vy*=.95;if(Math.abs(drag.vy)<1e-4)drag.yaw*=1-dt*.25;drag.pitch*=1-dt*1.5}
   ptr.x+=(ptr.tx-ptr.x)*.14;ptr.y+=(ptr.ty-ptr.y)*.14;ptr.f+=(ptr.tf-ptr.f)*.07;
+  if(!still&&(B.sc.mode===1||(mix<1&&A.sc.mode===1)))flight(dt);
   gl.clear(gl.COLOR_BUFFER_BIT);gl.useProgram(prog);gl.bindVertexArray(vao);
   var asp=W/H;
   gl.uniform1f(U.uT,time);gl.uniform1f(U.uMix,mix);gl.uniform1f(U.uAsp,asp);gl.uniform1f(U.uPx,dpr*Math.max(1.5,H/500)*Math.sqrt(N/count));
   gl.uniform1f(U.uScroll,menu?0:scroll*.6);gl.uniform1f(U.uPtrF,still?0:ptr.f);gl.uniform2f(U.uPtr,ptr.x*asp*2,ptr.y*2);gl.uniform1f(U.uGain,f*(menu&&mobile?.5:1));
+  gl.uniform1f(U.uBeat,fly.beat);gl.uniform1f(U.uBlur,still?.25:3.4);gl.uniform1f(U.uFan,fly.fan);gl.uniform4f(U.uSway,lim(fly.bx,.55),lim(fly.bz,.45),lim(fly.qx,.8),lim(fly.qz,.6));
   [['A',A],['B',B]].forEach(function(z){var s=z[1].sc,p=z[1].pl;
-    gl.uniform1i(U['uM'+z[0]],s.mode);gl.uniform1f(U['uDof'+z[0]],s.dof);gl.uniformMatrix3fv(U['uR'+z[0]],false,rot(p));gl.uniform3f(U['uO'+z[0]],p.x,p.y,p.s);
+    gl.uniform1i(U['uM'+z[0]],s.mode);gl.uniform1f(U['uDof'+z[0]],s.dof);gl.uniformMatrix3fv(U['uR'+z[0]],false,rot(p,s));var b=s.mode===1&&!still;gl.uniform3f(U['uO'+z[0]],p.x+(b?fly.x/(asp*2):0),p.y+(b?fly.y/2:0),p.s*(b?1+fly.z*.16:1));
     gl.uniform3fv(U['uLo'+z[0]],s._lo||(s._lo=hex(s.lo)));gl.uniform3fv(U['uHi'+z[0]],s._hi||(s._hi=hex(s.hi)));gl.uniform3fv(U['uTip'+z[0]],s._tip||(s._tip=hex(s.tip)))});
   gl.drawArrays(gl.POINTS,0,count);
   if(!drawn){drawn=true;document.documentElement.classList.add('stage-on')}
@@ -170,11 +229,13 @@ function start(el){
     ptr.tf=(e.pointerType==='mouse'||drag.on)?1:0;
     if(drag.on){var dx=e.clientX-drag.x;drag.vy=dx*.0045;drag.yaw+=drag.vy;drag.pitch=Math.max(-.7,Math.min(.7,drag.pitch+(e.clientY-drag.y)*.003));drag.x=e.clientX;drag.y=e.clientY}
   },{passive:true});
-  addEventListener('pointerdown',function(e){if(e.button||e.target.closest('a,button,input,p,h1,h2,h3,dl,ul,figure'))return;drag.on=true;drag.x=e.clientX;drag.y=e.clientY;document.documentElement.classList.toggle('dragging',e.pointerType==='mouse')});
+  addEventListener('pointerdown',function(e){
+    if(e.pointerType!=='mouse'&&B&&B.sc.mode===1&&!menu){var asp=W/H,dx=B.pl.x*asp*2+fly.x-(e.clientX/innerWidth*2-1)*asp*2,dy=B.pl.y*2+fly.y-.3-(1-e.clientY/innerHeight*2)*2;if(Math.hypot(dx,dy)<.55)dart()}
+    if(e.button||e.target.closest('a,button,input,p,h1,h2,h3,dl,ul,figure'))return;drag.on=true;drag.x=e.clientX;drag.y=e.clientY;document.documentElement.classList.toggle('dragging',e.pointerType==='mouse')});
   var up=function(e){drag.on=false;document.documentElement.classList.remove('dragging');if(e.pointerType!=='mouse')ptr.tf=0};
   addEventListener('pointerup',up);addEventListener('pointercancel',up);document.addEventListener('pointerleave',function(){ptr.tf=0});
   return true;
 }
 window.Stage={start:start,go:go,menu:function(on){menu=on;scroll=scrollY/innerHeight;last=performance.now();kick()},preload:function(n){if(ok&&SCENES[n])load(SCENES[n].form).catch(function(){})},
-  /* used by tools/check.py */ _set:function(o){if('mix' in o)mix=o.mix;if('time' in o)time=o.time;kick()},_info:function(){return {want:want,mix:mix,count:count,slow:slow}}};
+  /* used by tools/check.py */ _set:function(o){if('mix' in o)mix=o.mix;if('time' in o)time=o.time;if(o.fly)for(var k in o.fly)fly[k]=o.fly[k];kick()},_info:function(){return {want:want,mix:mix,count:count,slow:slow,fly:fly}}};
 })();
