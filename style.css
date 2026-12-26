@@ -3,7 +3,7 @@
 :root{
   color-scheme:dark;
   --ink:#F1EFFF;--soft:#B4B0D6;--line:#34305C;
-  --key:#FF4D9A;--on-key:#1A0010; /* each page takes its accent from the light on its sculpture */
+  --key:#FF3D8F;--on-key:#1A0010; /* each page takes its accent from the light on its sculpture */
   --gut:clamp(1.25rem,4.5vw,4.5rem);--cut:clamp(1.5rem,5vw,5rem);
 }
 [data-page=projects]{--key:#FF7A45;--on-key:#210700}
@@ -60,7 +60,7 @@ main.leaving,.menu-open main,.menu-open .bar{opacity:0}
 .menu-nav a{display:inline-block;padding:.06em 0;font-weight:850;font-stretch:80%;font-size:clamp(3rem,min(9.5vw,14.5vh),8.5rem);line-height:.98;letter-spacing:-.02em;text-decoration:none;transition:font-stretch .35s cubic-bezier(.2,.8,.2,1),color .2s}
 .menu-nav a:hover,.menu-nav a:focus-visible{font-stretch:135%;color:var(--key)}
 .menu-nav a[aria-current]:not(:hover,:focus-visible){color:var(--soft)}
-.menu-nav [data-scene=bird]{--key:#FF4D9A}.menu-nav [data-scene=board]{--key:#FF7A45}.menu-nav [data-scene=tree]{--key:#7FF0C6}.menu-nav [data-scene=person]{--key:#FF8A5C}.menu-nav [data-scene=meadow]{--key:#B48CFF}
+.menu-nav [data-scene=bird]{--key:#FF3D8F}.menu-nav [data-scene=board]{--key:#FF7A45}.menu-nav [data-scene=tree]{--key:#7FF0C6}.menu-nav [data-scene=person]{--key:#FF8A5C}.menu-nav [data-scene=meadow]{--key:#B48CFF}
 .menu-out{display:flex;flex-wrap:wrap;gap:0 1.75rem;padding:1rem 0 calc(1.5rem + env(safe-area-inset-bottom))}
 .menu-out a{display:inline-block;padding:.55rem 0}
 

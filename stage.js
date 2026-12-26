@@ -62,12 +62,25 @@ vec3 tint(int m,vec3 n,vec2 v,vec3 lo,vec3 hi,vec3 tip,vec3 p,vec3 n0,float fast
   float d=clamp(dot(n,normalize(vec3(-.45,.62,.64))),0.,1.),rim=pow(1.-abs(n.z),2.);
   vec3 c=mix(lo,hi,smoothstep(.05,.85,d));a=.75;
   if(m==1){
-    if(v.y>0.){float l=abs(dot(n,normalize(vec3(-.45,.62,.64))));c=mix(mix(lo,hi,.25+l*.6),tip,v.y*v.y*.55+l*l*.3);c*=1.2;a=1.-.5*fast;}
-    else{
-      c=mix(c,tip,smoothstep(.55,1.,d)*.55);c+=hi*rim*.35;a=n.z>-.05?1.:.2;
-      /* the throat only lights up when it turns to face you, like the real thing */
-      float g=smoothstep(.72,.95,p.y)*smoothstep(1.42,1.2,p.y)*smoothstep(-.1,.35,n0.z)*smoothstep(.34,.24,abs(p.x))*smoothstep(-.02,.1,p.z),e=pow(clamp(dot(n,normalize(vec3(-.25,.05,1.))),0.,1.),7.);
-      c=mix(c,mix(vec3(.05,.9,.62),vec3(.75,1.,.45),v.x)*(.35+1.5*e*(.4+v.x)),g*(.35+.65*e));
+    /* Justin's color theme: gold head and body, red hips, a tail that runs pink to violet to indigo, electric blue wings */
+    if(v.y>0.){
+      float l=abs(dot(n,normalize(vec3(-.45,.62,.64))));
+      c=mix(vec3(.02,.60,1.),vec3(.01,.33,.86),smoothstep(.15,.95,v.y));
+      c=mix(c*(.62+.5*l),vec3(.16,.84,1.),l*l*l*.5*(1.-v.y*.5));
+      c=mix(vec3(.82,.72,.62),c,smoothstep(.02,.15,v.y));a=1.-.45*fast;
+    }else{
+      float y=p.y;
+      c=mix(vec3(.30,.10,.95),vec3(.62,.12,.92),smoothstep(-1.95,-1.5,y));
+      c=mix(c,vec3(.86,.12,.66),smoothstep(-1.45,-.95,y));
+      c=mix(c,vec3(.98,.13,.46),smoothstep(-.95,-.4,y));
+      c=mix(c,vec3(.98,.13,.14),smoothstep(-.35,.22,y));
+      c=mix(c,vec3(1.,.28,.02),smoothstep(.22,.48,y));
+      c=mix(c,vec3(1.,.47,.02),smoothstep(.45,.78,y));
+      vec3 hot=mix(c,vec3(1.,.72,.16),smoothstep(.2,.8,y)*.8)+vec3(.12,.09,.06);
+      c=mix(c*(.60+.5*d),hot,smoothstep(.6,1.,d)*.6*(.4+.6*v.x));c+=hot*rim*.45;a=n.z>-.05?1.:.2;
+      /* the throat flares when it turns to face you */
+      float g=smoothstep(.72,.95,y)*smoothstep(1.42,1.2,y)*smoothstep(-.1,.35,n0.z)*smoothstep(.34,.24,abs(p.x))*smoothstep(-.02,.1,p.z),e=pow(clamp(dot(n,normalize(vec3(-.25,.05,1.))),0.,1.),7.);
+      c+=vec3(1.,.62,.12)*g*e*v.x*.8;
     }
   }
   else if(m==2){c=mix(c,tip,smoothstep(.6,1.,v.x));a=v.x>.6?1.:.6;}
@@ -192,7 +205,7 @@ function draw(now){
   if(!still&&(B.sc.mode===1||(mix<1&&A.sc.mode===1)))flight(dt);
   gl.clear(gl.COLOR_BUFFER_BIT);gl.useProgram(prog);gl.bindVertexArray(vao);
   var asp=W/H;
-  gl.uniform1f(U.uT,time);gl.uniform1f(U.uMix,mix);gl.uniform1f(U.uAsp,asp);gl.uniform1f(U.uPx,dpr*Math.max(1.5,H/500)*Math.sqrt(N/count));
+  gl.uniform1f(U.uT,time);gl.uniform1f(U.uMix,mix);gl.uniform1f(U.uAsp,asp);gl.uniform1f(U.uPx,dpr*Math.max(1.5,H/500)*(!mobile&&B.sc.mode===1?1.35:1)*Math.sqrt(N/count));
   gl.uniform1f(U.uScroll,menu?0:scroll*.6);gl.uniform1f(U.uPtrF,still?0:ptr.f);gl.uniform2f(U.uPtr,ptr.x*asp*2,ptr.y*2);gl.uniform1f(U.uGain,f*(menu&&mobile?.5:1));
   gl.uniform1f(U.uBeat,fly.beat);gl.uniform1f(U.uBlur,still?.25:3.4);gl.uniform1f(U.uFan,fly.fan);gl.uniform4f(U.uSway,lim(fly.bx,.55),lim(fly.bz,.45),lim(fly.qx,.8),lim(fly.qz,.6));
   [['A',A],['B',B]].forEach(function(z){var s=z[1].sc,p=z[1].pl;
