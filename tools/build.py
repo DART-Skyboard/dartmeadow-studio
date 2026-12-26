@@ -2,7 +2,7 @@
 """Writes the site's HTML pages. Run from the repo root after editing: python3 tools/build.py
 The shared parts (head, header, menu, footer) are here once; each page's own content is in PAGES."""
 import pathlib
-V='6'   # raise this when style.css, site.js or stage.js changes
+V='7'   # raise this when style.css, site.js or stage.js changes
 SITE='https://dartmeadow.studio'
 NAV=[('/','Home','bird'),('/projects/','Projects','board'),('/studio/','Studio','tree'),('/people/','People','person'),('/contact/','Contact','meadow')]
 nav=lambda s=False:''.join(f'<li><a href="{u}"'+(f' data-scene="{c}"' if s else '')+f'>{t}</a></li>' for u,t,c in NAV)
