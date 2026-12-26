@@ -2,7 +2,8 @@
      <script src="https://dartmeadow.studio/bird.js" defer></script>
    It flies around the page and links to the studio. It never blocks what is underneath: it only accepts a tap while it
    hovers over an empty spot. Add <a data-dm-studio href="https://dartmeadow.studio/">DART Meadow Studio</a> anywhere to get
-   the studio card; the bird comes to it when it is on screen. Optional on the script tag: data-wait="#selector" (stay away
+   the studio card; the bird comes to it when it is on screen.
+   Or mark a still picture of the bird with data-dm-nest: the bird takes its place, flies off around the page and comes back. Optional on the script tag: data-wait="#selector" (stay away
    while that element is showing). Built by tools/build.py from tools/bird.src.js; edit that file, not bird.js. */
 (function(){
 'use strict';
@@ -33,15 +34,18 @@ a.dms-card:focus-visible{outline:4px solid #FF3D8F;outline-offset:-10px}
 #dms-bird .hit{position:absolute;left:-46px;top:-34px;width:92px;height:128px;border-radius:40px;pointer-events:none;outline-offset:2px}
 #dms-bird .hit.on{pointer-events:auto;cursor:pointer}
 #dms-bird .hit:focus-visible{outline:3px solid #FF3D8F}
-#dms-bird .tag{position:absolute;top:-24px;display:flex;align-items:stretch;white-space:nowrap;font:600 15px/1 "DMS Sans",system-ui,sans-serif;opacity:0;visibility:hidden;transition:opacity .2s,visibility .2s}
+#dms-bird .tag{position:absolute;top:-24px;display:flex;align-items:center;box-sizing:border-box;height:44px;white-space:nowrap;border:1.5px solid rgba(255,255,255,.42);border-radius:999px;background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.03) 55%),rgba(10,18,38,.66);-webkit-backdrop-filter:blur(12px) saturate(1.3);backdrop-filter:blur(12px) saturate(1.3);box-shadow:0 6px 22px rgba(4,8,24,.28);font:700 10.5px/1 "Orbitron",system-ui,-apple-system,sans-serif;letter-spacing:.14em;text-transform:uppercase;text-shadow:0 1px 3px rgba(0,0,0,.55);opacity:0;visibility:hidden;transition:opacity .35s,visibility .35s}
 #dms-bird .tag.on{opacity:1;visibility:visible;pointer-events:auto}
-#dms-bird .tag a{display:flex;align-items:center;min-height:44px;padding:0 14px;background:#000;color:#F1EFFF;text-decoration:none;border:1px solid #FF3D8F}
-#dms-bird .tag button{min-width:44px;border:1px solid #FF3D8F;border-left:0;background:#000;color:#F1EFFF;font:400 21px/1 system-ui;cursor:pointer;padding:0;margin:0}
-#dms-bird .tag button:hover,#dms-bird .tag a:hover{background:#FF3D8F;color:#1A0010}
+#dms-bird .tag a{display:flex;align-items:center;gap:9px;height:100%;padding:0 4px 0 15px;color:#fff;text-decoration:none}
+#dms-bird .tag a::before{content:"";width:7px;height:7px;border-radius:50%;background:linear-gradient(135deg,#FF7A05,#FA2175 55%,#0A99FF)}
+#dms-bird .tag button{width:40px;height:100%;border:0;background:none;color:rgba(255,255,255,.8);font:400 19px/1 system-ui,sans-serif;letter-spacing:0;cursor:pointer;padding:0 4px 0 0;margin:0;text-shadow:inherit}
+#dms-bird .tag:hover{border-color:rgba(255,255,255,.75)}#dms-bird .tag button:hover{color:#fff}
+#dms-bird .tag :focus-visible{outline:2px solid #fff;outline-offset:-4px;border-radius:999px}
+img[data-dm-nest]{transition:opacity .5s}
 @media(prefers-reduced-motion:reduce){.dms-card *{transition:none!important}}`;
 var st=document.createElement('style');st.textContent=css;document.head.appendChild(st);
-var card=document.querySelector('a[data-dm-studio]'),perch=null;
-function still_(){if(perch&&!perch.firstChild){var i=new Image();i.src=ORIGIN+'/img/app-512.png?v=@V@';i.alt='';perch.appendChild(i)}}
+var card=document.querySelector('a[data-dm-studio]'),perch=null,nest=document.querySelector('img[data-dm-nest]');
+function still_(){if(nest)nest.style.opacity='';if(perch&&!perch.firstChild){var i=new Image();i.src=ORIGIN+'/img/app-512.png?v=@V@';i.alt='';perch.appendChild(i)}}
 if(card){card.className='dms-card';card.removeAttribute('style');
   card.innerHTML='<span><span class="dms-t"><span>DART Meadow</span> <span>Studio</span></span><span class="dms-p">Film and game productions, and the tools to make them.</span><span class="dms-b">Enter the studio</span></span><span class="dms-perch" aria-hidden="true"></span>';
   perch=card.querySelector('.dms-perch')}
@@ -82,16 +86,18 @@ cv.addEventListener('webglcontextlost',function(){dead=true;root.remove();still_
 /* ---------- flight ---------- */
 /* positions are the bird's chest, in screen pixels */
 var dead=false,x=-160,y=innerHeight*.35,vx=0,vy=0,cx=x,cy=y,tx=x,ty=y,sc=.7,yaw=.7,vyaw=0,tyaw=.7,bx=0,bz=0,vbx=0,vbz=0,qx=0,qz=0,vqx=0,vqz=0,fan=0,roll=0,beat=0,t=0;
-var wait=0,free=false,atCard=false,sip=0,visits=0,tagT=0,over=false,scrolling=0,calm=0;
-var BUSY='a,button,input,select,textarea,label,video,iframe,canvas,summary,[onclick],[role=button],[tabindex="0"]';
+var wait=0,free=false,atCard=false,home=false,trips=0,nestS=.6,sip=0,visits=0,tagT=0,over=false,scrolling=0,calm=0;
+var BUSY='a,button,input,select,textarea,label,video[controls],iframe,canvas,summary,[onclick],[role=button],[tabindex="0"]';
 function isFree(px,py){
   for(var i=0;i<5;i++){var e=document.elementFromPoint(px+[0,-38,38,-38,38][i],py+[20,-20,-20,80,80][i]);
     if(!e)return false;if(root.contains(e))continue;var b=e.closest(BUSY);
-    if(b){var r=b.getBoundingClientRect();if(r.width*r.height<innerWidth*innerHeight*.6)return false}}
+    if(b&&b.href!==URL_){var r=b.getBoundingClientRect();if(r.width*r.height<innerWidth*innerHeight*.6)return false}}
   return true;
 }
 function busyText(px,py){var e=document.elementFromPoint(px,py+20);return e&&/^(P|H\d|SPAN|LI|IMG|STRONG|EM)$/.test(e.tagName)?1:0}
 function perchAt(){if(!perch||!perch.isConnected)return null;var r=perch.getBoundingClientRect();if(!r.width)return null;var m=r.top+r.height/2;return m>innerHeight*.1&&m<innerHeight*.94?{x:r.left+r.width/2,y:r.top+r.height*.5-S*.14}:null}
+/* the nest: rest there, leave for a few stops around the page, return */
+function nestAt(){if(!nest)return null;var r=nest.getBoundingClientRect();if(!r.width||r.top<40||r.bottom>innerHeight-10)return null;nestS=Math.max(.42,Math.min(1,r.height*1.18/S));return {x:r.left+r.width/2,y:r.top+r.height*.33}}
 function roam(){
   var best=null,bs=-1e9,mx=Math.min(110,innerWidth*.2);
   for(var i=0;i<26;i++){
@@ -111,9 +117,14 @@ function step(dt){
     if(!atCard){atCard=true;ox=oy=0;wait=1.8;setHit(false)}
     if((wait-=dt)<0){if(Math.random()<.4)sip=1.8;else{ox=(Math.random()-.5)*S*.42;oy=(Math.random()-.5)*S*.16;tyaw=Math.random()<.3?-tyaw:tyaw}wait=1.6+Math.random()*2.4}
     tx=pc.x+ox;ty=pc.y+oy;
+  }else if(nest&&(pc=nestAt())&&trips<=0){
+    if(!home){home=true;wait=4+Math.random()*2.5;setHit(false);free=false}
+    tx=pc.x;ty=pc.y;
+    if(Math.hypot(x-tx,y-ty)<30&&(wait-=dt)<0){home=false;trips=3+(Math.random()*2|0);wait=0}
   }else{
+    if(home){home=false;wait=0}
     if(atCard){atCard=false;wait=0}
-    if(!over&&(wait-=dt)<0){setHit(false);free=false;roam();visits++}
+    if(!over&&(wait-=dt)<0){setHit(false);free=false;roam();visits++;if(--trips<0)trips=0}
   }
   if(sip>0)sip-=dt;
   /* a carrot runs ahead at a flyable speed and the bird chases it on a spring */
@@ -129,10 +140,10 @@ function step(dt){
   }
   var v=Math.hypot(vx,vy)/u,e=Math.min(1,(Math.abs(bx)+Math.abs(bz))*1.3);
   fan+=(e-fan)*(1-Math.exp(-dt*(e>fan?16:3)));roll+=(Math.max(-.55,Math.min(.55,-vx/u*.05))-roll)*(1-Math.exp(-dt*10));
-  sc+=((atCard?1:.68)-sc)*(1-Math.exp(-dt*3));beat=(beat+dt*6.2832*(13.7+Math.min(5,v*.6)))%6283.2;
+  sc+=((atCard?1:home?nestS:.68)-sc)*(1-Math.exp(-dt*3));beat=(beat+dt*6.2832*(13.7+Math.min(5,v*.6)))%6283.2;
   scrolling-=dt;calm-=dt;
   /* only take taps while hovering over an empty spot */
-  if(!atCard&&v<1&&L<6&&scrolling<0&&!free&&calm<0){calm=.4;free=isFree(x,y);if(free){setHit(true);if(visits%3===1||visits<2){showTag(true);tagT=3.4}}else if(wait>.8)wait=.8}
+  if(!atCard&&!home&&v<1&&L<6&&scrolling<0&&!free&&calm<0){calm=.4;free=isFree(x,y);if(free){setHit(true);if(visits%3===1||visits<2){showTag(true);tagT=3.4}}else if(wait>.8&&!(nest&&trips>0))wait=.8}
   if(tagT>0&&(tagT-=dt)<=0&&!over)showTag(false);
 }
 var ox=0,oy=0;
@@ -141,8 +152,8 @@ var L_=function(v,m){return Math.max(-m,Math.min(m,v))};
 function frame(now){
   run=0;if(dead||document.hidden)return;
   var raw=now-last,dt=Math.min(.05,raw/1000||.016);last=now;
-  if(!awake){if(blocked()){setTimeout(kick,500);return}awake=true;root.style.display=''}
-  else if((cnt&15)===0&&blocked()){awake=false;root.style.display='none';setTimeout(kick,500);cnt++;return}
+  if(!awake){if(blocked()){setTimeout(kick,500);return}awake=true;root.style.display='';if(nest){var q=nestAt();if(q){x=cx=q.x;y=cy=q.y;sc=nestS}nest.style.opacity=0}}
+  else if((cnt&15)===0&&blocked()){awake=false;root.style.display='none';if(nest)nest.style.opacity='';setTimeout(kick,500);cnt++;return}
   step(dt);
   fr.style.transform='translate('+x.toFixed(1)+'px,'+y.toFixed(1)+'px)';
   gl.clear(gl.COLOR_BUFFER_BIT);gl.uniform1f(U.uT,t);gl.uniform1f(U.uPx,dpr*S/340*(small?1.9:1.55)*Math.sqrt(26000/N)*(.55+.45*sc));gl.uniform1f(U.uBeat,beat);gl.uniform1f(U.uFan,fan);gl.uniform1f(U.uS,sc);
@@ -162,5 +173,5 @@ fetch(ORIGIN+'/forms/bird.bin?v=3').then(function(r){if(!r.ok)throw 0;return r.a
   gl.vertexAttribPointer(0,3,gl.SHORT,true,12,0);gl.vertexAttribPointer(1,2,gl.UNSIGNED_BYTE,true,12,6);gl.vertexAttribPointer(2,3,gl.BYTE,true,12,8);[0,1,2].forEach(function(i){gl.enableVertexAttribArray(i)});
   root.style.display='none';document.body.appendChild(root);kick();
 }).catch(function(){still_()});
-window.__dmBirdState=function(){return {x:x,y:y,tx:tx,ty:ty,free:free,atCard:atCard,hit:hit.classList.contains('on'),n:N,wait:wait}};
+window.__dmBirdState=function(){return {x:x,y:y,tx:tx,ty:ty,free:free,atCard:atCard,home:home,trips:trips,hit:hit.classList.contains('on'),n:N,wait:wait}};
 })();
