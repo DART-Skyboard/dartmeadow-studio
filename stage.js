@@ -29,6 +29,7 @@ uniform mat3 uRA,uRB;uniform vec3 uOA,uOB;uniform vec2 uPtr;
 uniform vec3 uLoA,uHiA,uTipA,uLoB,uHiB,uTipB;
 out vec3 vC;out float vA;
 float h(float n){return fract(sin(n*12.9898)*43758.5453);}
+/*@bird-act*/
 const vec3 HEAD=vec3(0.,1.3,.15);
 /* Hovering flight: wings sweep forward and back in a flat figure eight and turn over at each end. Real ones beat far
    faster than a screen can show, so every point is caught at its own moment within the shutter and the wing smears. */
@@ -48,6 +49,7 @@ vec3 bird(vec3 p,vec2 v,float id,inout vec3 n,out float fast){
   p.xz+=uSway.xy*d*.5+(uSway.zw-uSway.xy)*w*w*.24;p.y+=dot(uSway.xy,uSway.xy)*d*.12;
   return p-HEAD;
 }
+/*@end*/
 vec3 act(int m,vec3 p,vec2 v,float id,inout vec3 n,out float fast){
   float t=uT;fast=0.;
   if(m==1)return bird(p,v,id,n,fast);
@@ -58,31 +60,36 @@ vec3 act(int m,vec3 p,vec2 v,float id,inout vec3 n,out float fast){
   else if(m==5){float g=sin(p.x*1.1+p.z*.6-t*1.1)+.55*sin(p.x*2.7-p.z*1.9-t*1.9);p.x+=v.y*(.16+g*.15);p.y-=v.y*v.y*abs(g)*.05;}
   return p;
 }
+/*@bird-tint*/
+vec3 birdTint(vec3 n,vec2 v,vec3 p,vec3 n0,float fast,float d,float rim,out float a){
+  vec3 c;
+  /* Justin's color theme: gold head and body, red hips, a tail that runs pink to violet to indigo, electric blue wings */
+  if(v.y>0.){
+    float l=abs(dot(n,normalize(vec3(-.45,.62,.64))));
+    c=mix(vec3(.02,.60,1.),vec3(.01,.33,.86),smoothstep(.15,.95,v.y));
+    c=mix(c*(.62+.5*l),vec3(.16,.84,1.),l*l*l*.5*(1.-v.y*.5));
+    c=mix(vec3(.82,.72,.62),c,smoothstep(.02,.15,v.y));a=1.-.45*fast;
+  }else{
+    float y=p.y;
+    c=mix(vec3(.30,.10,.95),vec3(.62,.12,.92),smoothstep(-1.95,-1.5,y));
+    c=mix(c,vec3(.86,.12,.66),smoothstep(-1.45,-.95,y));
+    c=mix(c,vec3(.98,.13,.46),smoothstep(-.95,-.4,y));
+    c=mix(c,vec3(.98,.13,.14),smoothstep(-.35,.22,y));
+    c=mix(c,vec3(1.,.28,.02),smoothstep(.22,.48,y));
+    c=mix(c,vec3(1.,.47,.02),smoothstep(.45,.78,y));
+    vec3 hot=mix(c,vec3(1.,.72,.16),smoothstep(.2,.8,y)*.8)+vec3(.12,.09,.06);
+    c=mix(c*(.60+.5*d),hot,smoothstep(.6,1.,d)*.6*(.4+.6*v.x));c+=hot*rim*.45;a=n.z>-.05?1.:.2;
+    /* the throat flares when it turns to face you */
+    float g=smoothstep(.72,.95,y)*smoothstep(1.42,1.2,y)*smoothstep(-.1,.35,n0.z)*smoothstep(.34,.24,abs(p.x))*smoothstep(-.02,.1,p.z),e=pow(clamp(dot(n,normalize(vec3(-.25,.05,1.))),0.,1.),7.);
+    c+=vec3(1.,.62,.12)*g*e*v.x*.8;
+  }
+  return c;
+}
+/*@end*/
 vec3 tint(int m,vec3 n,vec2 v,vec3 lo,vec3 hi,vec3 tip,vec3 p,vec3 n0,float fast,out float a){
   float d=clamp(dot(n,normalize(vec3(-.45,.62,.64))),0.,1.),rim=pow(1.-abs(n.z),2.);
   vec3 c=mix(lo,hi,smoothstep(.05,.85,d));a=.75;
-  if(m==1){
-    /* Justin's color theme: gold head and body, red hips, a tail that runs pink to violet to indigo, electric blue wings */
-    if(v.y>0.){
-      float l=abs(dot(n,normalize(vec3(-.45,.62,.64))));
-      c=mix(vec3(.02,.60,1.),vec3(.01,.33,.86),smoothstep(.15,.95,v.y));
-      c=mix(c*(.62+.5*l),vec3(.16,.84,1.),l*l*l*.5*(1.-v.y*.5));
-      c=mix(vec3(.82,.72,.62),c,smoothstep(.02,.15,v.y));a=1.-.45*fast;
-    }else{
-      float y=p.y;
-      c=mix(vec3(.30,.10,.95),vec3(.62,.12,.92),smoothstep(-1.95,-1.5,y));
-      c=mix(c,vec3(.86,.12,.66),smoothstep(-1.45,-.95,y));
-      c=mix(c,vec3(.98,.13,.46),smoothstep(-.95,-.4,y));
-      c=mix(c,vec3(.98,.13,.14),smoothstep(-.35,.22,y));
-      c=mix(c,vec3(1.,.28,.02),smoothstep(.22,.48,y));
-      c=mix(c,vec3(1.,.47,.02),smoothstep(.45,.78,y));
-      vec3 hot=mix(c,vec3(1.,.72,.16),smoothstep(.2,.8,y)*.8)+vec3(.12,.09,.06);
-      c=mix(c*(.60+.5*d),hot,smoothstep(.6,1.,d)*.6*(.4+.6*v.x));c+=hot*rim*.45;a=n.z>-.05?1.:.2;
-      /* the throat flares when it turns to face you */
-      float g=smoothstep(.72,.95,y)*smoothstep(1.42,1.2,y)*smoothstep(-.1,.35,n0.z)*smoothstep(.34,.24,abs(p.x))*smoothstep(-.02,.1,p.z),e=pow(clamp(dot(n,normalize(vec3(-.25,.05,1.))),0.,1.),7.);
-      c+=vec3(1.,.62,.12)*g*e*v.x*.8;
-    }
-  }
+  if(m==1)c=birdTint(n,v,p,n0,fast,d,rim,a);
   else if(m==2){c=mix(c,tip,smoothstep(.6,1.,v.x));a=v.x>.6?1.:.6;}
   else if(m==3){c=mix(lo*(.8+d),mix(hi,tip,pow(v.x,6.)),step(.5,v.x));a=v.x>.5?.7:.8;}
   else if(m==4){c=mix(lo,hi,smoothstep(.12,.75,v.x))*(.35+v.x*1.1)+tip*rim*.5;a=.25+v.x*.75;}

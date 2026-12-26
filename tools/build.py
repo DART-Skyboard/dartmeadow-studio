@@ -2,7 +2,7 @@
 """Writes the site's HTML pages. Run from the repo root after editing: python3 tools/build.py
 The shared parts (head, header, menu, footer) are here once; each page's own content is in PAGES."""
 import pathlib
-V='7'   # raise this when style.css, site.js or stage.js changes
+V='8'   # raise this when style.css, site.js or stage.js changes
 SITE='https://dartmeadow.studio'
 NAV=[('/','Home','bird'),('/projects/','Projects','board'),('/studio/','Studio','tree'),('/people/','People','person'),('/contact/','Contact','meadow')]
 nav=lambda s=False:''.join(f'<li><a href="{u}"'+(f' data-scene="{c}"' if s else '')+f'>{t}</a></li>' for u,t,c in NAV)
@@ -214,6 +214,10 @@ PAGES={
 <a class="btn" href="/">Go to the front page</a>
 </section>''',foot=False,robots='\n<meta name="robots" content="noindex">'),
 }
+# bird.js: the flying hummingbird other company sites load. It shares its wing and color code with stage.js.
+cut=lambda s,k:s.split(f'/*@{k}*/\n')[1].split('/*@end*/')[0]
+st=pathlib.Path('stage.js').read_text()
+pathlib.Path('bird.js').write_text(pathlib.Path('tools/bird.src.js').read_text().replace('//@bird-act',cut(st,'bird-act')).replace('//@bird-tint',cut(st,'bird-tint')).replace('@V@',V))
 for f,h in PAGES.items():
     p=pathlib.Path(f);p.parent.mkdir(parents=True,exist_ok=True);p.write_text(h);print(f,len(h))
 urls=[('/' if f=='index.html' else '/'+f[:-10]) for f in PAGES if f.endswith('index.html')]
