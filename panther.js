@@ -1,8 +1,7 @@
-/* DART Meadow Studio: the Blue Panther (v3 — 120k seamless solid-shell volumetric particle cloud).
-   Fetches the pre-sculpted 3D volumetric particle cloud (forms/panther.bin?v=11) with seamless
-   continuous solid-shell bone weights and skins it on the GPU to a 34-bone hierarchical quadruped rig:
-   pelvis, spine, neck, head, jaw, twin ears, 4 IK legs with paws/toes, and a 7-joint S-curve tail.
-   Includes Web Audio API big-cat growl/snarl/chuff vocal synthesis synced to interactive click reactions.
+/* DART Meadow Studio: the Blue Panther (v12 — full-breadth 3D muscular cloud,
+   38-bone dense spine/ribcage rig, strict one-way anatomical quadruped leg IK,
+   true 3D curl-and-step turnarounds with zero mirror flipping, expressive 3D
+   mood-driven tail motion, and Web Audio big-cat vocals).
    Strictly isolated on its own #panther WebGL2 canvas; #stage and bird.js are untouched. */
 (function(){
 'use strict';
@@ -17,24 +16,36 @@ document.body.appendChild(cv);
 var gl=cv.getContext('webgl2',{alpha:true,premultipliedAlpha:true,antialias:false,depth:true,powerPreference:'high-performance'});
 if(!gl){cv.remove();return}
 
-/* ---------------- skeleton ---------------- */
+/* ---------------- 38-bone dense spine/ribcage quadruped skeleton ---------------- */
 var B={
-  pelvis:0,lumbar:1,rib:2,chest:3,neck:4,head:5,jaw:6,earN:7,earF:8,
-  tail0:9,tail1:10,tail2:11,tail3:12,tail4:13,tail5:14,tail6:15,
-  FNs:16,FNu:17,FNf:18,FNp:19,
-  FFs:20,FFu:21,FFf:22,FFp:23,
-  RNh:24,RNt:25,RNs:26,RNk:27,RNp:28,
-  RFh:29,RFt:30,RFs:31,RFk:32,RFp:33
+  pelvis:0,
+  lumbar1:1,lumbar2:2,
+  rib1:3,rib2:4,rib3:5,
+  chest:6,
+  neck1:7,neck2:8,
+  head:9,jaw:10,earN:11,earF:12,
+  tail0:13,tail1:14,tail2:15,tail3:16,tail4:17,tail5:18,tail6:19,
+  FNs:20,FNu:21,FNf:22,FNp:23,
+  FFs:24,FFu:25,FFf:26,FFp:27,
+  RNh:28,RNt:29,RNs:30,RNk:31,RNp:32,
+  RFh:33,RFt:34,RFs:35,RFk:36,RFp:37
 };
-var NB=34;
-var parent=[-1,0,1,2,3,4,5,5,5, 0,9,10,11,12,13,14, 3,16,17,18, 3,20,21,22, 0,24,25,26,27, 0,29,30,31,32];
+var NB=38;
+var parent=[
+  -1, 0,1, 2,3,4, 5, 6,7, 8, 9,9,9,
+  0,13,14,15,16,17,18,
+  6,20,21,22,
+  6,24,25,26,
+  0,28,29,30,31,
+  0,33,34,35,36
+];
 var rest=new Float32Array(NB*3);
 
 var LEGS=[
-  {ids:[B.FNs,B.FNu,B.FNf,B.FNp],front:true,near:true,phase:0.0,cx:0.60,stride:0.38,liftH:0.13},
-  {ids:[B.FFs,B.FFu,B.FFf,B.FFp],front:true,near:false,phase:0.5,cx:0.52,stride:0.36,liftH:0.13},
-  {ids:[B.RNh,B.RNt,B.RNs,B.RNk,B.RNp],front:false,near:true,phase:0.25,cx:-0.86,stride:0.36,liftH:0.12},
-  {ids:[B.RFh,B.RFt,B.RFs,B.RFk,B.RFp],front:false,near:false,phase:0.75,cx:-0.78,stride:0.35,liftH:0.12}
+  {ids:[B.FNs,B.FNu,B.FNf,B.FNp],front:true,near:true,phase:0.0,cx:0.56,stride:0.34,liftH:0.13},
+  {ids:[B.FFs,B.FFu,B.FFf,B.FFp],front:true,near:false,phase:0.5,cx:0.46,stride:0.33,liftH:0.13},
+  {ids:[B.RNh,B.RNt,B.RNs,B.RNk,B.RNp],front:false,near:true,phase:0.25,cx:-0.82,stride:0.33,liftH:0.12},
+  {ids:[B.RFh,B.RFt,B.RFs,B.RFk,B.RFp],front:false,near:false,phase:0.75,cx:-0.72,stride:0.32,liftH:0.12}
 ];
 
 var lq=new Float32Array(NB*4);
@@ -97,7 +108,7 @@ function buildSkin(){
   }
 }
 
-/* ---------------- shaders ---------------- */
+/* ---------------- shaders (pure 3D yaw, zero mirror flip!) ---------------- */
 var VS=`#version 300 es
 precision highp float;
 layout(location=0) in vec3 aP;
@@ -106,12 +117,11 @@ layout(location=2) in vec3 aC;
 layout(location=3) in vec2 aB;
 layout(location=4) in float aW;
 layout(location=5) in float aS;
-uniform mat4 uBone[34];
+uniform mat4 uBone[38];
 uniform float uScaleP;
 uniform vec2 uView;
 uniform vec2 uOrg;
 uniform float uScale;
-uniform float uFace;
 uniform float uYaw;
 uniform float uPx;
 uniform float uTime;
@@ -132,19 +142,19 @@ void main(){
   float z2=-p.x*sy+p.z*cy;
   float nx=n.x*cy+n.z*sy;
   float nz=-n.x*sy+n.z*cy;
-  float sx=uOrg.x+uFace*x2*uScale;
+  float sx=uOrg.x+x2*uScale;
   float syy=uOrg.y-p.y*uScale;
-  float ndcZ=clamp(-z2*0.42,-0.95,0.95);
+  float ndcZ=clamp(-z2*0.36,-0.95,0.95);
   gl_Position=vec4(sx/uView.x*2.-1.,1.-syy/uView.y*2.,ndcZ,1.);
-  float rim=pow(1.-abs(nz),2.4);
-  float lit=clamp(nx*-0.20+n.y*0.52+nz*0.58,0.,1.);
+  float rim=pow(1.-abs(nz),2.3);
+  float lit=clamp(nx*-0.18+n.y*0.50+nz*0.62,0.,1.);
   float luma=dot(aC,vec3(0.21,0.72,0.07));
-  vec3 col=aC*(0.78+0.42*lit)+vec3(0.14,0.68,1.0)*rim*0.24*smoothstep(0.06,0.35,luma);
+  vec3 col=aC*(0.76+0.44*lit)+vec3(0.14,0.68,1.0)*rim*0.26*smoothstep(0.06,0.35,luma);
   float seed=fract(sin(dot(pos.xy,vec2(127.1,311.7)))*43758.5453);
   float tw=1.+0.07*sin(uTime*(1.8+2.4*seed)+seed*50.);
   col*=tw;
   col+=vec3(0.18,0.65,1.0)*uFlare*(0.30+0.70*rim);
-  float depthFade=mix(0.76,1.0,smoothstep(-0.32,0.18,z2));
+  float depthFade=mix(0.76,1.0,smoothstep(-0.55,0.35,z2));
   vC=col;
   vA=uAlpha*depthFade;
   gl_PointSize=clamp(uPx*(0.62+0.88*aS)*(1.0+0.18*rim),1.0,uPx*2.15);
@@ -193,8 +203,8 @@ resize();
 gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
 gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
 
-/* Fetch binary cloud (v11: seamless solid-shell weights) */
-var binUrl='/forms/panther.bin?v=11';
+/* Fetch binary cloud (v12: full 3D muscular breadth, 38-bone dense spine, seamless solid-shell & kink-free tail) */
+var binUrl='/forms/panther.bin?v=12';
 fetch(binUrl).then(function(r){if(!r.ok)throw new Error('panther.bin '+r.status);return r.arrayBuffer()}).then(function(buf){
   var dv=new DataView(buf);
   var magic=dv.getUint32(0,true);
@@ -240,7 +250,6 @@ function ensureAudio(){
     var b0=0,b1=0,b2=0;
     for(var i=0;i<len;i++){
       var w=Math.random()*2-1;
-      /* Pink-tilted organic breath noise */
       b0=0.997*b0+w*0.029;
       b1=0.985*b1+w*0.032;
       b2=0.950*b2+w*0.048;
@@ -272,15 +281,12 @@ function playVocal(kind){
     shaper.connect(comp);comp.connect(master);master.connect(ctx.destination);
 
     if(kind==='growl'){
-      /* 1. Deep chesty guttural panther growl/rumble (55-95Hz glottal pulse + 28-34Hz flutter AM + 180/480/1100Hz formants + chest breath) */
       var dur=1.42;
       var env=ctx.createGain();
       env.gain.setValueAtTime(0.001,now);
       env.gain.linearRampToValueAtTime(0.95,now+0.14);
       env.gain.setValueAtTime(0.90,now+0.55);
       env.gain.exponentialRampToValueAtTime(0.001,now+dur);
-
-      /* Vocal-fold flutter AM (28-33 Hz) */
       var flutterGain=ctx.createGain();
       flutterGain.gain.value=0.68;
       var lfo=ctx.createOscillator();
@@ -290,28 +296,21 @@ function playVocal(kind){
       var lfoAmt=ctx.createGain();
       lfoAmt.gain.value=0.34;
       lfo.connect(lfoAmt);lfoAmt.connect(flutterGain.gain);
-
-      /* Dual detuned glottal sawtooth + sub chest fundamental */
       var o1=ctx.createOscillator();o1.type='sawtooth';
       o1.frequency.setValueAtTime(84,now);
       o1.frequency.exponentialRampToValueAtTime(62,now+0.55);
       o1.frequency.exponentialRampToValueAtTime(52,now+dur);
-
       var o2=ctx.createOscillator();o2.type='sawtooth';
       o2.frequency.setValueAtTime(87.5,now);
       o2.frequency.exponentialRampToValueAtTime(64.5,now+0.55);
       o2.frequency.exponentialRampToValueAtTime(54,now+dur);
-
       var sub=ctx.createOscillator();sub.type='triangle';
       sub.frequency.setValueAtTime(42,now);
       sub.frequency.exponentialRampToValueAtTime(28,now+dur);
       var subG=ctx.createGain();subG.gain.value=0.45;
       sub.connect(subG);subG.connect(flutterGain);
-
       var glotMix=ctx.createGain();glotMix.gain.value=0.55;
       o1.connect(glotMix);o2.connect(glotMix);glotMix.connect(flutterGain);
-
-      /* 3 resonant throat formant bandpass filters */
       var formants=[[180,3.2,0.85],[480,4.0,0.60],[1100,3.5,0.32]];
       for(var fi=0;fi<formants.length;fi++){
         var bp=ctx.createBiquadFilter();
@@ -322,35 +321,28 @@ function playVocal(kind){
         var fg=ctx.createGain();fg.gain.value=formants[fi][2];
         flutterGain.connect(bp);bp.connect(fg);fg.connect(env);
       }
-
-      /* Breathy chest air noise */
       var ns=ctx.createBufferSource();ns.buffer=noiseBuf;ns.loop=true;
       var nbp=ctx.createBiquadFilter();nbp.type='bandpass';
       nbp.frequency.setValueAtTime(620,now);nbp.frequency.exponentialRampToValueAtTime(290,now+dur);
       nbp.Q.value=1.8;
       var ng=ctx.createGain();ng.gain.value=0.42;
       ns.connect(nbp);nbp.connect(ng);ng.connect(env);
-
       env.connect(shaper);
       o1.start(now);o2.start(now);sub.start(now);lfo.start(now);ns.start(now);
       o1.stop(now+dur+0.05);o2.stop(now+dur+0.05);sub.stop(now+dur+0.05);lfo.stop(now+dur+0.05);ns.stop(now+dur+0.05);
     }else if(kind==='snarl'){
-      /* 2. Sharp aggressive big-cat snarl/hiss timed to canine flash */
       var durS=1.08;
       var envS=ctx.createGain();
       envS.gain.setValueAtTime(0.001,now);
       envS.gain.linearRampToValueAtTime(1.0,now+0.06);
       envS.gain.exponentialRampToValueAtTime(0.45,now+0.42);
       envS.gain.exponentialRampToValueAtTime(0.001,now+durS);
-
-      /* Raspy breath burst through upper formants 950-2400Hz with 36Hz rasp AM */
       var nsS=ctx.createBufferSource();nsS.buffer=noiseBuf;nsS.loop=true;
       var raspG=ctx.createGain();raspG.gain.value=0.72;
       var raspLfo=ctx.createOscillator();raspLfo.type='sawtooth';raspLfo.frequency.value=36;
       var raspAmt=ctx.createGain();raspAmt.gain.value=0.28;
       raspLfo.connect(raspAmt);raspAmt.connect(raspG.gain);
       nsS.connect(raspG);
-
       var uForm=[[1100,2.8,0.72],[2350,2.4,0.52]];
       for(var ui=0;ui<uForm.length;ui++){
         var ubp=ctx.createBiquadFilter();ubp.type='bandpass';
@@ -360,20 +352,16 @@ function playVocal(kind){
         var ug=ctx.createGain();ug.gain.value=uForm[ui][2];
         raspG.connect(ubp);ubp.connect(ug);ug.connect(envS);
       }
-
-      /* Gritty low growl undertone */
       var lo=ctx.createOscillator();lo.type='sawtooth';
       lo.frequency.setValueAtTime(98,now);
       lo.frequency.exponentialRampToValueAtTime(58,now+durS);
       var lbp=ctx.createBiquadFilter();lbp.type='bandpass';lbp.frequency.value=340;lbp.Q.value=2.4;
       var lg=ctx.createGain();lg.gain.value=0.58;
       lo.connect(lbp);lbp.connect(lg);lg.connect(envS);
-
       envS.connect(shaper);
       nsS.start(now);raspLfo.start(now);lo.start(now);
       nsS.stop(now+durS+0.05);raspLfo.stop(now+durS+0.05);lo.stop(now+durS+0.05);
     }else{
-      /* 3. Low playful big-cat huff / chuff (two-pulse prusten) */
       for(var p=0;p<2;p++){
         var t0=now+p*0.21;
         var pDur=0.22;
@@ -381,7 +369,6 @@ function playVocal(kind){
         pe.gain.setValueAtTime(0.001,t0);
         pe.gain.linearRampToValueAtTime(0.75,t0+0.035);
         pe.gain.exponentialRampToValueAtTime(0.001,t0+pDur);
-
         var pn=ctx.createBufferSource();pn.buffer=noiseBuf;pn.loop=true;
         var pbp=ctx.createBiquadFilter();pbp.type='bandpass';
         pbp.frequency.setValueAtTime(520-p*80,t0);
@@ -391,7 +378,6 @@ function playVocal(kind){
         po.frequency.setValueAtTime(102-p*14,t0);
         po.frequency.exponentialRampToValueAtTime(62,t0+pDur);
         var pog=ctx.createGain();pog.gain.value=0.40;
-
         pn.connect(pbp);pbp.connect(pe);
         po.connect(pog);pog.connect(pe);
         pe.connect(shaper);
@@ -400,85 +386,187 @@ function playVocal(kind){
       }
     }
     lastSound={kind:kind,count:lastSound.count+1,ctxState:ctx.state};
-  }catch(e){
-    /* Never break animation or log noisy errors if audio is unavailable */
-  }
+  }catch(e){}
 }
 
 /* ---------------- helpers ---------------- */
 function clamp(v,a,b){return v<a?a:(v>b?b:v)}
 function lerp(a,b,t){return a+(b-a)*t}
 function smoothstep(t){t=clamp(t,0,1);return t*t*(3-2*t)}
+function wrapAng(a){while(a>Math.PI)a-=Math.PI*2;while(a<-Math.PI)a+=Math.PI*2;return a}
 
-/* ---------------- pose / IK ---------------- */
-var BASE_YAW=0.24;
+/* ---------------- pose, heading & strict anatomical quadruped IK ---------------- */
+var YAW_R=-0.22;              /* facing right (+X), slight heroic 3/4 toward viewer */
+var YAW_L=-Math.PI+0.22;      /* facing left (-X), slight heroic 3/4 toward viewer */
+var headingDir=1;             /* +1 = right, -1 = left; NEVER mirror-flipped! */
+function headingYaw(d){return d>=0?YAW_R:YAW_L}
+
 var pose={
-  rootY:0.77,pitch:0,spineArch:0,spineCurve:0,
+  rootY:0.77,pitch:0,spineArch:0,spineCurve:0,walkSway:0,
   lie:0,sit:0,rear:0,
   headYaw:0,headPitch:0,jaw:0,ear:0,
-  tailAmp:0.10,tailSpd:1.6,tailCurl:0,tailLift:0,whip:0,
-  yaw:BASE_YAW
+  yaw:YAW_R
 };
 var feet=[
-  {x:0.88,y:0.04,lift:0},
-  {x:0.26,y:0.05,lift:0},
-  {x:-1.05,y:0.05,lift:0},
-  {x:-0.68,y:0.05,lift:0}
+  {x:0.84,y:0.04,lift:0},
+  {x:0.30,y:0.05,lift:0},
+  {x:-0.98,y:0.05,lift:0},
+  {x:-0.66,y:0.05,lift:0}
 ];
 var allowLowFeet=false;
 
-function fabrik(pts,target,front){
-  var n=pts.length-1;
-  var lens=[];
-  for(var i=0;i<n;i++)lens.push(Math.hypot(pts[i+1][0]-pts[i][0],pts[i+1][1]-pts[i][1]));
-  var root=[pts[0][0],pts[0][1]];
-  if(n>=2){
-    if(front){pts[1][0]-=0.025;}
-    else{pts[1][0]+=0.03;if(n>=3)pts[2][0]-=0.03;}
+/* Expressive 3D mood-driven & randomized FK tail controller */
+var tailMood='idle'; /* 'stalk' | 'play' | 'alert' | 'idle' */
+var tailMotif='swirl_cw';
+var tailMotifT=0;
+var TAIL_MOTIFS=['swirl_cw','swirl_ccw','figure8','lazy_curl','sweeping_wave'];
+var tailPitch=new Float32Array(7);
+var tailYaw=new Float32Array(7);
+
+function setTailMood(m){
+  tailMood=m;
+}
+function updateTail(dt){
+  tailMotifT-=dt;
+  if(tailMotifT<=0){
+    tailMotif=TAIL_MOTIFS[(Math.random()*TAIL_MOTIFS.length)|0];
+    tailMotifT=3.2+Math.random()*3.4;
   }
-  for(var it=0;it<8;it++){
-    pts[n][0]=target[0];pts[n][1]=target[1];
-    for(var i=n-1;i>=0;i--){
-      var dx=pts[i][0]-pts[i+1][0],dy=pts[i][1]-pts[i+1][1],d=Math.hypot(dx,dy)||1e-5;
-      pts[i][0]=pts[i+1][0]+dx/d*lens[i];
-      pts[i][1]=pts[i+1][1]+dy/d*lens[i];
+  var damp=Math.min(1,dt*6.2);
+  var curve=pose.spineCurve;
+  var rear=pose.rear;
+  var lie=pose.lie;
+  for(var t=0;t<7;t++){
+    var u=t/6;
+    var tp=0,ty=0;
+    if(tailMood==='alert'){
+      /* Taut raised/horizontal root (tail0..tail3) with sharp tense hooked tip (tail4..tail6) */
+      if(t<4){
+        tp=0.14*(1-u*0.4)+Math.sin(time*11-t*0.5)*0.025;
+        ty=Math.sin(time*9-t*0.4)*0.03-curve*0.10;
+      }else{
+        tp=0.28+Math.sin(time*15-t*0.9)*0.11;
+        ty=Math.sin(time*13-t*0.8)*0.16-curve*0.12;
+      }
+    }else if(tailMood==='stalk'){
+      /* Low sleek trailing sweep with slow hypnotic horizontal S-wave & tip twitch */
+      var phS=time*1.9-t*0.62;
+      tp=(t<3?-0.10:0.05)+Math.sin(phS)*0.055*(0.4+u);
+      ty=Math.sin(phS*0.95)*(0.08+0.14*u)+(t>=5?Math.sin(time*6.2+t)*0.07:0)-curve*(0.10+t*0.02);
+    }else if(tailMood==='play'){
+      /* Playful high sweeping 3D helical swirls, figure-8 loops & bouncy tip */
+      var phP=time*2.9-t*0.58;
+      var dirP=(tailMotif==='swirl_ccw'?-1:1);
+      tp=0.14*(1-u*0.35)+Math.sin(phP)*(0.12+0.14*u);
+      ty=Math.cos(phP*0.85)*dirP*(0.14+0.16*u)-curve*(0.12+t*0.02);
+    }else{
+      /* Idle / prowl / lounge: randomized 3D motifs flowing smoothly in any direction */
+      var phI=time*1.85-t*0.60;
+      if(tailMotif==='swirl_cw'||tailMotif==='swirl_ccw'){
+        var sgn=tailMotif==='swirl_cw'?1:-1;
+        tp=Math.sin(phI)*(0.09+0.11*u)+(lie?0.06*u:0);
+        ty=Math.cos(phI)*sgn*(0.10+0.13*u);
+      }else if(tailMotif==='figure8'){
+        tp=Math.sin(phI*2.0)*(0.07+0.09*u);
+        ty=Math.sin(phI)*(0.12+0.14*u);
+      }else if(tailMotif==='lazy_curl'){
+        tp=(t<3?-0.05:0.14)+Math.sin(phI*0.75)*(0.06+0.08*u);
+        ty=Math.sin(phI*0.6)*(0.08+0.10*u);
+      }else{
+        tp=Math.sin(phI*1.15)*(0.08+0.10*u);
+        ty=Math.sin(phI*0.7+0.8)*(0.11+0.12*u);
+      }
+      ty-=curve*(0.10+t*0.02);
     }
-    pts[0][0]=root[0];pts[0][1]=root[1];
-    for(var j=0;j<n;j++){
-      var ex=pts[j+1][0]-pts[j][0],ey=pts[j+1][1]-pts[j][1],e=Math.hypot(ex,ey)||1e-5;
-      pts[j+1][0]=pts[j][0]+ex/e*lens[j];
-      pts[j+1][1]=pts[j][1]+ey/e*lens[j];
+    if(rear>0.05){
+      /* Natural downward counterbalance when rearing on hind legs */
+      tp-=rear*(t<3?0.18:0.06);
     }
+    tp=clamp(tp,-0.46,0.46);
+    ty=clamp(ty,-0.42,0.42);
+    tailPitch[t]+=(tp-tailPitch[t])*damp;
+    tailYaw[t]+=(ty-tailYaw[t])*damp;
   }
 }
 
+/* Exact 2-bone analytical IK in sagittal (X,Y) plane with strict one-way pole sign:
+   poleSign = -1 -> joint bends caudally (-X / clockwise from root->target)
+   poleSign = +1 -> joint bends cranially (+X / counter-clockwise from root->target) */
+function solve2Bone(ax,ay,bx,by,L0,L1,poleSign){
+  var dx=bx-ax,dy=by-ay;
+  var d=Math.hypot(dx,dy)||1e-5;
+  var minD=Math.max(Math.abs(L0-L1)+0.025,(L0+L1)*0.40);
+  var maxD=(L0+L1)*0.965;
+  var dc=clamp(d,minD,maxD);
+  var baseA=Math.atan2(dy,dx);
+  var cosA=clamp((L0*L0+dc*dc-L1*L1)/(2*L0*dc),-1,1);
+  var angA=Math.acos(cosA);
+  var jAng=baseA+poleSign*angA;
+  var jx=ax+Math.cos(jAng)*L0;
+  var jy=ay+Math.sin(jAng)*L0;
+  var ex=ax+Math.cos(baseA)*dc;
+  var ey=ay+Math.sin(baseA)*dc;
+  return [jx,jy,ex,ey];
+}
+
 function solveLegs(){
-  var minJointY=allowLowFeet?-0.85:0.045;
-  var minFootY=allowLowFeet?-0.90:0.025;
-  var maxY=pose.lie>0.3?(wp[B.pelvis*3+1]+0.08):(pose.rear>0.1?2.65:2.1);
+  var minFootY=allowLowFeet?-0.82:0.025;
   for(var L=0;L<4;L++){
     var leg=LEGS[L];
     var ids=leg.ids;
-    var pts=ids.map(function(id){return [wp[id*3],wp[id*3+1]]});
-    var tgt=[feet[L].x,feet[L].y+feet[L].lift];
-    fabrik(pts,tgt,leg.front);
-    for(var c=1;c<pts.length-1;c++){
-      if(pts[c][1]<minJointY)pts[c][1]=minJointY;
-      if(pts[c][1]>maxY)pts[c][1]=maxY;
+    var n=ids.length;
+    /* Rest segment lengths in sagittal plane */
+    var lens=[];
+    for(var s=0;s<n-1;s++){
+      lens.push(Math.hypot(rest[ids[s+1]*3]-rest[ids[s]*3],rest[ids[s+1]*3+1]-rest[ids[s]*3+1]));
     }
-    if(pts[pts.length-1][1]<minFootY)pts[pts.length-1][1]=minFootY;
-    for(var k=0;k<ids.length-1;k++){
+    var rx0=wp[ids[0]*3],ry0=wp[ids[0]*3+1];
+    var tx=feet[L].x,ty=Math.max(minFootY,feet[L].y+feet[L].lift);
+    var lifted=(feet[L].lift>0.025)||allowLowFeet||(leg.front&&pose.rear>0.20);
+    var pts=[];
+
+    if(leg.front){
+      /* Front leg: shoulder(0) -> elbow(1, STRICTLY backward -X) -> wrist(2) -> paw(3) */
+      var L0=lens[0],L1=lens[1],L2=lens[2];
+      var wxT=lifted?(tx-L2*0.48):(tx-L2*0.76);
+      var wyT=lifted?(ty+L2*0.84):(ty+L2*0.60);
+      /* poleSign = -1 keeps elbow strictly behind (-X) the shoulder->wrist line! */
+      var s2=solve2Bone(rx0,ry0,wxT,wyT,L0,L1,-1);
+      var ex=s2[0],ey=s2[1],wx=s2[2],wy=s2[3];
+      var pxOut=lifted?(wx+L2*0.48):(wx+L2*0.88);
+      var pyOut=lifted?(wy-L2*0.86):Math.max(minFootY,wy-L2*0.46);
+      pts=[[rx0,ry0],[ex,ey],[wx,wy],[pxOut,pyOut]];
+    }else{
+      /* Hind leg: hip(0) -> stifle/knee(1, STRICTLY forward +X) -> hock(2, STRICTLY backward -X) -> ankle(3) -> paw(4) */
+      var H0=lens[0],H1=lens[1],H2=lens[2],H3=lens[3];
+      var axT=lifted?(tx-H3*0.35):(tx-H3*0.62);
+      var ayT=lifted?(ty+H3*0.92):(ty+H3*0.78);
+      /* Step A: solve hip -> hock -> ankle with hock strictly caudal (-X, poleSign = -1) */
+      var upperEff=(H0+H1)*0.90;
+      var sHock=solve2Bone(rx0,ry0,axT,ayT,upperEff,H2,-1);
+      var hx=sHock[0],hy=sHock[1],ax=sHock[2],ay=sHock[3];
+      /* Step B: solve hip -> stifle -> hock with stifle/knee strictly cranial (+X, poleSign = +1) */
+      var sKnee=solve2Bone(rx0,ry0,hx,hy,H0,H1,+1);
+      var kx=sKnee[0],ky=sKnee[1],hx2=sKnee[2],hy2=sKnee[3];
+      /* Re-anchor ankle cleanly at length H2 from hock2 toward ankle */
+      var hdx=ax-hx2,hdy=ay-hy2,hd=Math.hypot(hdx,hdy)||1e-5;
+      ax=hx2+hdx/hd*H2;ay=hy2+hdy/hd*H2;
+      var pxR=lifted?(ax+H3*0.35):(ax+H3*0.86);
+      var pyR=lifted?(ay-H3*0.92):Math.max(minFootY,ay-H3*0.48);
+      pts=[[rx0,ry0],[kx,ky],[hx2,hy2],[ax,ay],[pxR,pyR]];
+    }
+
+    /* Apply exact local FK pitch angles along leg chain */
+    for(var k=0;k<n-1;k++){
       var par=parent[ids[k]];
       var pAng=2*Math.atan2(wq[par*4+2],wq[par*4+3]);
-      var rx=rest[ids[k+1]*3]-rest[ids[k]*3],ry=rest[ids[k+1]*3+1]-rest[ids[k]*3+1];
-      var want=Math.atan2(pts[k+1][1]-pts[k][1],pts[k+1][0]-pts[k][0])-Math.atan2(ry,rx);
-      var diff=want-pAng;
-      while(diff>Math.PI)diff-=Math.PI*2;
-      while(diff<-Math.PI)diff+=Math.PI*2;
+      var rdx=rest[ids[k+1]*3]-rest[ids[k]*3],rdy=rest[ids[k+1]*3+1]-rest[ids[k]*3+1];
+      var want=Math.atan2(pts[k+1][1]-pts[k][1],pts[k+1][0]-pts[k][0])-Math.atan2(rdy,rdx);
+      var diff=wrapAng(want-pAng);
       qsetEuler(ids[k],0,diff);
       fk(wp[0],wp[1],wp[2]);
     }
-    qid(ids[ids.length-1]);
+    qid(ids[n-1]);
   }
 }
 
@@ -487,27 +575,29 @@ var manualPose=false;
 function applyPose(){
   for(var i=0;i<NB;i++)qid(i);
   var lie=pose.lie,sit=pose.sit,rear=pose.rear;
-  var arch=pose.spineArch,curve=pose.spineCurve;
-  qsetEuler(B.pelvis,curve*0.14,pose.pitch-lie*0.05+sit*0.44+rear*0.86);
-  qsetEuler(B.lumbar,curve*0.24,lie*0.03-sit*0.08+rear*0.16+arch*0.55+Math.sin(time*1.5)*0.010);
-  qsetEuler(B.rib,curve*0.26,lie*0.03-sit*0.08+rear*0.14+arch*0.45);
-  qsetEuler(B.chest,curve*0.22,lie*0.07-sit*0.10+rear*0.08-arch*0.25);
-  qsetEuler(B.neck,curve*0.20,pose.headPitch*0.34+lie*0.10-sit*0.10-rear*0.22);
-  qsetEuler(B.head,pose.headYaw+curve*0.18,pose.headPitch*0.72-rear*0.18);
-  qsetEuler(B.jaw,0,-pose.jaw*0.50);
-  qsetEuler(B.earN,0,-pose.ear*0.45+Math.sin(time*2.3)*0.03);
-  qsetEuler(B.earF,0,-pose.ear*0.45+Math.sin(time*2.1+1)*0.03);
+  var arch=pose.spineArch,curve=pose.spineCurve,sway=pose.walkSway;
+  var br=Math.sin(time*1.5)*0.006;
+
+  /* Distribute pitch, arch, rear-up S-curve, lateral 3D curl & walking sway smoothly across all 9 spine+neck bones! */
+  qsetEuler(B.pelvis,  curve*0.08+sway*0.20,  pose.pitch-lie*0.05+sit*0.36+rear*0.52);
+  qsetEuler(B.lumbar1, curve*0.14+sway*0.32,  lie*0.02-sit*0.05+rear*0.14+arch*0.24+br);
+  qsetEuler(B.lumbar2, curve*0.16+sway*0.36,  lie*0.02-sit*0.05+rear*0.14+arch*0.26);
+  qsetEuler(B.rib1,    curve*0.16+sway*0.28,  lie*0.02-sit*0.04+rear*0.10+arch*0.22);
+  qsetEuler(B.rib2,    curve*0.16+sway*0.14,  lie*0.02-sit*0.04+rear*0.08+arch*0.18);
+  qsetEuler(B.rib3,    curve*0.15-sway*0.14,  lie*0.03-sit*0.04+rear*0.06+arch*0.10);
+  qsetEuler(B.chest,   curve*0.14-sway*0.28,  lie*0.05-sit*0.05+rear*0.04-arch*0.16);
+  qsetEuler(B.neck1,   curve*0.13-sway*0.18,  pose.headPitch*0.24+lie*0.06-sit*0.06-rear*0.14-arch*0.10);
+  qsetEuler(B.neck2,   curve*0.13-sway*0.10,  pose.headPitch*0.28+lie*0.05-sit*0.05-rear*0.14);
+  qsetEuler(B.head,    pose.headYaw+curve*0.14, pose.headPitch*0.55-rear*0.12);
+  qsetEuler(B.jaw,     0, -pose.jaw*0.50);
+  qsetEuler(B.earN,    0, -pose.ear*0.45+Math.sin(time*2.3)*0.03);
+  qsetEuler(B.earF,    0, -pose.ear*0.45+Math.sin(time*2.1+1)*0.03);
+
+  /* Smooth FK mood-driven 3D tail */
   for(var t=0;t<7;t++){
-    var ph=time*pose.tailSpd-t*0.65;
-    var amp=pose.tailAmp*(0.35+t*0.10);
-    var flick=t>4?Math.sin(time*3.2+t)*0.06:0;
-    var whip=pose.whip*Math.sin(time*14-t*0.85)*(0.12+t*0.07);
-    var lift=pose.tailLift*(t<3?0.20:0.08);
-    var rearBal=rear*(t<3?-0.22:-0.05);
-    var a=Math.sin(ph)*amp+flick+whip+pose.tailCurl*(t<3?-0.08:0.11)+lift+rearBal;
-    var tyaw=Math.sin(ph*0.5)*0.06-curve*(0.16+t*0.04);
-    qsetEuler(B.tail0+t,tyaw,a);
+    qsetEuler(B.tail0+t,tailYaw[t],tailPitch[t]);
   }
+
   var rootX=rest[B.pelvis*3];
   var breathe=Math.sin(time*1.5)*0.006*(1-lie)*(1-rear*0.7);
   var rootY=pose.rootY+breathe;
@@ -537,6 +627,8 @@ function gait(dt,moving,speedMul){
     walkPhase=(walkPhase+dt*0.96*speedMul)%1;
     pose.rootY+=(0.77+Math.sin(walkPhase*Math.PI*4)*0.018-pose.rootY)*Math.min(1,dt*10);
     pose.pitch+=(Math.sin(walkPhase*Math.PI*2)*0.022-pose.pitch)*Math.min(1,dt*10);
+    /* Lifelike horizontal feline spine sway & shoulder undulation */
+    pose.walkSway+=(Math.sin(walkPhase*Math.PI*2)*0.11-pose.walkSway)*Math.min(1,dt*10);
     for(var L=0;L<4;L++){
       var leg=LEGS[L];
       var ph=(walkPhase+leg.phase)%1;
@@ -554,51 +646,59 @@ function gait(dt,moving,speedMul){
       }
     }
   }else{
+    pose.walkSway*=Math.max(0,1-dt*6);
     setFeetStand(0.18);
   }
 }
 
 function setFeetStand(rate){
-  lerpFeet([[0.86,0.04],[0.28,0.05],[-1.02,0.05],[-0.66,0.05]],rate||0.16);
+  lerpFeet([[0.82,0.04],[0.30,0.05],[-0.96,0.05],[-0.66,0.05]],rate||0.16);
 }
 function setFeetLie(k){
-  lerpFeet([[1.22,0.030],[0.44,0.032],[-1.08,0.035],[-0.68,0.035]],0.12+0.12*k);
+  lerpFeet([[1.12,0.032],[0.46,0.034],[-1.02,0.036],[-0.66,0.036]],0.12+0.12*k);
 }
 function setFeetSit(){
-  lerpFeet([[0.68,0.04],[0.46,0.04],[-0.56,0.04],[-0.40,0.04]],0.16);
+  lerpFeet([[0.64,0.04],[0.44,0.04],[-0.56,0.04],[-0.40,0.04]],0.16);
 }
 function setFeetStretch(){
-  lerpFeet([[1.24,0.032],[1.02,0.035],[-1.02,0.04],[-0.72,0.04]],0.16);
+  lerpFeet([[1.08,0.034],[0.88,0.036],[-0.96,0.04],[-0.68,0.04]],0.16);
 }
 function setFeetHindReach(t){
-  var flexA=Math.sin(t*4.5)*0.07;
-  var flexB=Math.sin(t*4.5+2.1)*0.07;
+  var flexA=Math.sin(t*4.5)*0.06;
+  var flexB=Math.sin(t*4.5+2.1)*0.06;
   lerpFeet([
-    [0.36+Math.sin(t*2.4)*0.05, 1.56+flexA],
-    [0.18+Math.cos(t*2.4)*0.05, 1.48+flexB],
-    [-0.50, 0.04],
-    [-0.32, 0.04]
+    [0.38+Math.sin(t*2.4)*0.05, 1.36+flexA],
+    [0.20+Math.cos(t*2.4)*0.05, 1.28+flexB],
+    [-0.58, 0.04],
+    [-0.40, 0.04]
   ],0.22,[0,0,0,0]);
 }
 function setFeetCoil(){
-  lerpFeet([[0.68,0.04],[0.48,0.04],[-0.70,0.04],[-0.56,0.04]],0.22);
+  lerpFeet([[0.64,0.04],[0.46,0.04],[-0.68,0.04],[-0.54,0.04]],0.22);
 }
 function setFeetLeap(u){
   var reach=smoothstep(u);
-  var fx1=lerp(1.06, 0.96, reach);
-  var fy1=lerp(0.28, -0.04, reach);
-  var fx2=lerp(0.76, 0.68, reach);
-  var fy2=lerp(0.20, -0.02, reach);
-  var rx1=lerp(-1.26, -0.82, Math.max(0,(u-0.55)/0.45));
-  var ry1=lerp(0.22, 0.02, Math.max(0,(u-0.55)/0.45));
-  var rx2=lerp(-1.08, -0.64, Math.max(0,(u-0.55)/0.45));
-  var ry2=lerp(0.16, 0.03, Math.max(0,(u-0.55)/0.45));
+  var fx1=lerp(0.94, 0.84, reach);
+  var fy1=lerp(0.20, 0.02, reach);
+  var fx2=lerp(0.68, 0.58, reach);
+  var fy2=lerp(0.14, 0.02, reach);
+  var rx1=lerp(-1.08, -0.86, Math.max(0,(u-0.55)/0.45));
+  var ry1=lerp(0.16, 0.03, Math.max(0,(u-0.55)/0.45));
+  var rx2=lerp(-0.90, -0.68, Math.max(0,(u-0.55)/0.45));
+  var ry2=lerp(0.12, 0.04, Math.max(0,(u-0.55)/0.45));
   lerpFeet([[fx1,fy1],[fx2,fy2],[rx1,ry1],[rx2,ry2]],0.30,[0,0,0,0]);
 }
-function setFeetPivot(t){
-  var s1=Math.max(0,Math.sin(t*7.5))*0.09;
-  var s2=Math.max(0,Math.sin(t*7.5+Math.PI))*0.09;
-  lerpFeet([[0.76,0.04],[0.38,0.04],[-0.86,0.04],[-0.58,0.04]],0.20,[s1,s2,s2*0.7,s1*0.7]);
+function setFeetPivot(t,tight){
+  var stepAmp=tight?0.08:0.12;
+  var s1=Math.max(0,Math.sin(t*8.0))*0.10;
+  var s2=Math.max(0,Math.sin(t*8.0+Math.PI))*0.10;
+  var ox=Math.sin(t*8.0)*stepAmp;
+  lerpFeet([
+    [0.72+ox,0.04],
+    [0.36-ox,0.04],
+    [-0.84-ox*0.8,0.04],
+    [-0.58+ox*0.8,0.04]
+  ],0.22,[s1,s2,s2*0.75,s1*0.75]);
 }
 
 /* ---------------- exact word / line / UI surface detection ---------------- */
@@ -829,10 +929,9 @@ function syncCurrentPerch(){
   curPerch=perches[0]||null;
 }
 
-/* ---------------- behavior state machine ---------------- */
+/* ---------------- behavior state machine & 3D curl-and-step turnaround ---------------- */
 var state='intro';
 var stateT=0;
-var face=1;
 var px=-260,py=0;
 var ground=0;
 var scale=155;
@@ -850,6 +949,41 @@ var swivelDir=1;
 var curveDir=1;
 var visitsOnPerch=0;
 
+/* Real 3D curl-and-step U-turn state (eliminates ALL instant mirror flips!) */
+var turn={
+  active:false,
+  t:0,dur:1.10,
+  fromYaw:YAW_R,toYaw:YAW_L,
+  targetDir:-1,
+  turnSign:-1,
+  tight:false,
+  resumeState:'perch'
+};
+
+function startTurnAround(newDir,resumeState){
+  var targetDir=newDir>=0?1:-1;
+  var fromYaw=pose.yaw;
+  var toYaw=headingYaw(targetDir);
+  /* Always sweep face TOWARD viewer (-Math.PI/2) during 180° U-turns! */
+  var delta=wrapAng(toYaw-fromYaw);
+  if(targetDir!==headingDir){
+    /* From right (-0.22) to left (-2.92): negative delta (-2.70) goes through -PI/2 (front-facing!) */
+    /* From left (-2.92) to right (-0.22): positive delta (+2.70) goes through -PI/2 (front-facing!) */
+    delta=(targetDir<0)?-(Math.PI-0.44):+(Math.PI-0.44);
+    toYaw=fromYaw+delta;
+  }
+  turn.active=true;
+  turn.t=0;
+  turn.tight=!!(curPerch&&curPerch.width<scale*1.55);
+  turn.dur=turn.tight?0.96:1.12;
+  turn.fromYaw=fromYaw;
+  turn.toYaw=toYaw;
+  turn.targetDir=targetDir;
+  turn.turnSign=delta>=0?1:-1;
+  turn.resumeState=resumeState||'perch';
+  enter('turn');
+}
+
 var trans={
   kind:'leap',
   phase:'approach',
@@ -857,7 +991,8 @@ var trans={
   from:null,to:null,
   takeoffX:0,takeoffY:0,
   landX:0,landY:0,
-  arcH:90
+  arcH:90,
+  nextPhase:'coil'
 };
 
 var REACTIONS=['growl','head_shake','rear_swat','stretch_react','alert_swivel'];
@@ -976,14 +1111,21 @@ function startTransition(to,forceKind){
   trans.t=0;
 
   if(curPerch&&Math.abs(px-takeoffX)>14){
+    var needDir=(takeoffX-px)>=0?1:-1;
     trans.phase=(kind==='leap'&&Math.abs(px-takeoffX)>scale*0.55)?'runup':'approach';
     trans.dur=Math.max(0.22,Math.abs(px-takeoffX)/(scale*(trans.phase==='runup'?1.55:1.05)));
-  }else if(kind==='leap'){
-    trans.phase='coil';
-    trans.dur=0.34;
+    if(needDir!==headingDir){
+      startTurnAround(needDir,'transition');
+      return;
+    }
   }else{
-    trans.phase='move';
-    trans.dur=kind==='stride_across'?0.52:0.68;
+    var launchDir=Math.abs(landX-takeoffX)>10?((landX-takeoffX)>=0?1:-1):headingDir;
+    trans.phase=(kind==='leap')?'coil':'move';
+    trans.dur=(kind==='leap')?0.34:(kind==='stride_across'?0.52:0.68);
+    if(launchDir!==headingDir){
+      startTurnAround(launchDir,'transition');
+      return;
+    }
   }
   enter('transition');
 }
@@ -1008,6 +1150,11 @@ function pickPerchAction(forced){
     var b=curPerch?perchBounds(curPerch):{minX:px-80,maxX:px+80,cx:px};
     prowlTargetX=(px<b.cx)?b.maxX:b.minX;
     actionDur=Math.max(1.4,Math.abs(prowlTargetX-px)/(scale*0.85)+0.4);
+    var pDir=(prowlTargetX-px)>=0?1:-1;
+    if(Math.abs(prowlTargetX-px)>10&&pDir!==headingDir){
+      startTurnAround(pDir,'perch');
+      return;
+    }
   }else if(action==='sit'){
     actionDur=2.8+Math.random()*1.6;
   }else if(action==='lie'){
@@ -1040,12 +1187,8 @@ function decayPose(dt){
   pose.headPitch+=(0-pose.headPitch)*k;
   pose.jaw+=(0-pose.jaw)*Math.min(1,dt*7);
   pose.ear+=(0-pose.ear)*Math.min(1,dt*4);
-  pose.tailCurl+=(0-pose.tailCurl)*Math.min(1,dt*3);
-  pose.tailLift+=(0-pose.tailLift)*Math.min(1,dt*3);
-  pose.tailAmp+=(0.10-pose.tailAmp)*Math.min(1,dt*2.5);
-  pose.tailSpd+=(1.6-pose.tailSpd)*Math.min(1,dt*2.5);
-  pose.whip*=Math.max(0,1-dt*3.5);
-  pose.yaw+=(BASE_YAW-pose.yaw)*Math.min(1,dt*5);
+  var tyaw=headingYaw(headingDir);
+  pose.yaw+=wrapAng(tyaw-pose.yaw)*Math.min(1,dt*5);
 }
 
 function updateBehavior(dt){
@@ -1058,11 +1201,46 @@ function updateBehavior(dt){
   stateT+=dt;
   allowLowFeet=false;
 
+  /* ---------- 3D CURL-AND-STEP TURNAROUND ---------- */
+  if(state==='turn'){
+    setTailMood('play');
+    turn.t+=dt;
+    var u=clamp(turn.t/Math.max(0.1,turn.dur),0,1);
+    /* Head leads first, spine curls into full 3D C-curve through mid-turn, then straightens smoothly back out */
+    var yawU=smoothstep(clamp((u-0.08)/0.84,0,1));
+    var curlEnv=Math.sin(u*Math.PI);
+    var headLead=Math.sin(clamp(u*1.35,0,1)*Math.PI);
+    var amp=turn.tight?1.18:0.96;
+
+    pose.lie*=0.82;pose.sit*=0.82;pose.rear*=0.82;
+    pose.walkSway*=0.82;
+    pose.rootY+=(0.76-pose.rootY)*Math.min(1,dt*8);
+    pose.pitch+=(0.04*curlEnv-pose.pitch)*Math.min(1,dt*8);
+    pose.spineArch*=0.85;
+    pose.yaw=lerp(turn.fromYaw,turn.toYaw,yawU);
+    pose.spineCurve=turn.turnSign*0.86*amp*curlEnv;
+    pose.headYaw=turn.turnSign*0.48*headLead;
+    pose.headPitch=-0.06*curlEnv;
+    setFeetPivot(turn.t,turn.tight);
+
+    if(u>=1){
+      turn.active=false;
+      headingDir=turn.targetDir;
+      pose.yaw=headingYaw(headingDir);
+      pose.spineCurve=0;
+      pose.headYaw=0;
+      enter(turn.resumeState);
+    }
+    py=ground;
+    return;
+  }
+
   /* ---------- REACT ---------- */
   if(state==='react'){
+    setTailMood('alert');
     var k=stateT;
-    var toward=clickX<px?-1:1;
-    pose.whip*=Math.max(0,1-dt*2.5);
+    var towardWorld=clickX<px?-1:1;
+    var toward=towardWorld*headingDir;
     if(reactName==='growl'){
       pose.lie*=0.85;pose.sit*=0.85;pose.rear*=0.85;
       pose.rootY+=(0.68-pose.rootY)*Math.min(1,dt*8);
@@ -1072,8 +1250,6 @@ function updateBehavior(dt){
       pose.headPitch+=(-0.08-pose.headPitch)*Math.min(1,dt*8);
       pose.jaw=Math.min(1,k*5.0)*(0.84+0.16*Math.sin(k*16));
       pose.ear=1.0;
-      pose.whip=1.0;
-      pose.tailAmp=0.28;pose.tailSpd=5.8;
       setFeetStand(0.22);
       if(k>1.75){pose.jaw=0;enter(introStep<6?'intro':'perch');if(state==='perch')pickPerchAction('prowl');}
     }else if(reactName==='head_shake'){
@@ -1081,39 +1257,36 @@ function updateBehavior(dt){
       pose.rootY+=(0.75-pose.rootY)*Math.min(1,dt*8);
       pose.headYaw=toward*0.20+Math.sin(k*25)*0.42;
       pose.headPitch=Math.sin(k*19)*0.12;
-      pose.spineCurve=Math.sin(k*18)*0.22;
+      pose.spineCurve=Math.sin(k*18)*0.24;
       pose.jaw=0.58+0.16*Math.sin(k*14);
       pose.ear=0.78;
-      pose.whip=0.8;
-      pose.tailAmp=0.24;pose.tailSpd=4.8;
       setFeetStand(0.22);
       if(k>1.65){pose.jaw=0;enter(introStep<6?'intro':'perch');if(state==='perch')pickPerchAction('sit');}
     }else if(reactName==='rear_swat'){
       var rEnv=Math.sin(Math.min(1,k/1.8)*Math.PI);
       pose.lie*=0.8;pose.sit*=0.8;
       pose.rear=rEnv*0.88;
-      pose.rootY=lerp(0.76,0.62,rEnv);
+      pose.rootY=lerp(0.76,0.68,rEnv);
       pose.headYaw=toward*0.32;
       pose.headPitch=0.14*rEnv;
       pose.jaw=0.45*rEnv;
       pose.ear=-0.12;
-      pose.tailAmp=0.22;pose.tailSpd=4.2;
-      var swat=Math.sin(k*14)*0.18*rEnv;
+      var swat=Math.sin(k*14)*0.16*rEnv;
       lerpFeet([
-        [0.44+swat, 1.42*rEnv+0.04*(1-rEnv)],
-        [0.24-swat*0.5, 1.28*rEnv+0.04*(1-rEnv)],
-        [-0.54, 0.04],
-        [-0.36, 0.04]
+        [0.42+swat, 1.34*rEnv+0.04*(1-rEnv)],
+        [0.22-swat*0.5, 1.22*rEnv+0.04*(1-rEnv)],
+        [-0.56, 0.04],
+        [-0.38, 0.04]
       ],0.26,[0,0,0,0]);
       if(k>1.85){pose.rear=0;pose.jaw=0;enter(introStep<6?'intro':'perch');if(state==='perch')pickPerchAction('prowl');}
     }else if(reactName==='stretch_react'){
+      setTailMood('play');
       var sEnv=Math.sin(Math.min(1,k/2.2)*Math.PI);
       pose.lie*=0.8;pose.sit*=0.8;pose.rear*=0.8;
-      pose.rootY=lerp(0.77,0.84,sEnv);
-      pose.pitch=-0.38*sEnv;
-      pose.spineArch=0.22*sEnv;
-      pose.tailLift=0.35*sEnv;
-      pose.headPitch=0.26*sEnv;
+      pose.rootY=lerp(0.77,0.80,sEnv);
+      pose.pitch=-0.34*sEnv;
+      pose.spineArch=0.32*sEnv;
+      pose.headPitch=0.28*sEnv;
       pose.ear=-0.10;
       setFeetStretch();
       if(k>2.25){enter(introStep<6?'intro':'perch');if(state==='perch')pickPerchAction('sit');}
@@ -1121,13 +1294,12 @@ function updateBehavior(dt){
       var sw=smoothstep(k/1.85);
       pose.lie*=0.8;pose.sit*=0.8;pose.rear*=0.8;
       pose.rootY+=(0.77-pose.rootY)*Math.min(1,dt*8);
-      pose.yaw=BASE_YAW+sw*Math.PI*2*(toward>=0?1:-1);
+      pose.yaw=headingYaw(headingDir)+sw*Math.PI*2*(toward>=0?1:-1);
       pose.headYaw=Math.sin(sw*Math.PI)*0.42*toward;
-      pose.spineCurve=Math.sin(sw*Math.PI)*0.32*toward;
+      pose.spineCurve=Math.sin(sw*Math.PI)*0.45*toward;
       pose.ear=-0.16;
-      pose.tailAmp=0.20;pose.tailSpd=3.6;
-      setFeetPivot(k);
-      if(k>1.9){pose.yaw=BASE_YAW;enter(introStep<6?'intro':'perch');if(state==='perch')pickPerchAction('sniff');}
+      setFeetPivot(k,false);
+      if(k>1.9){pose.yaw=headingYaw(headingDir);enter(introStep<6?'intro':'perch');if(state==='perch')pickPerchAction('sniff');}
     }
     py=ground;
     return;
@@ -1144,13 +1316,15 @@ function updateBehavior(dt){
 
     if(introStep===0){
       curPerch=p0;
-      face=1;
+      headingDir=1;
+      pose.yaw=YAW_R;
       px=Math.max(-scale*1.3,p0.left-scale*1.1);
       ground=p0.top;
       py=ground;
       introStep=1;
       stateT=0;
     }else if(introStep===1){
+      setTailMood('stalk');
       curPerch=p0;
       ground+=(p0.top-ground)*Math.min(1,dt*6);
       var stopX=lerp(b0.minX,b0.maxX,0.72);
@@ -1159,28 +1333,28 @@ function updateBehavior(dt){
       decayPose(dt);
       if(px>=stopX){px=stopX;introStep=2;stateT=0;}
     }else if(introStep===2){
-      ground+=(p0.top-ground)*Math.min(1,dt*6);
+      setTailMood('idle');
+      decayPose(dt);
       setFeetStand(0.18);
-      pose.rootY+=(0.74-pose.rootY)*Math.min(1,dt*6);
-      pose.pitch+=(-0.08-pose.pitch)*Math.min(1,dt*6);
-      pose.headPitch+=(-0.34+Math.sin(stateT*5)*0.05-pose.headPitch)*Math.min(1,dt*6);
-      pose.headYaw+=(Math.sin(stateT*1.6)*0.20-pose.headYaw)*Math.min(1,dt*5);
-      if(stateT>1.35){
-        var meadow=findPerchByQuery('meadow')||(perches.length>1?perches[1]:null);
-        if(meadow&&meadow!==p0){
-          introStep=6;
-          startTransition(meadow,'step_down');
+      pose.headYaw=Math.sin(stateT*1.8)*0.28;
+      if(stateT>0.85){
+        introStep=3;
+        var pMeadow=findPerchByQuery('meadow');
+        if(pMeadow&&pMeadow!==curPerch){
+          startTransition(pMeadow,'step_down');
           return;
-        }else{
-          introStep=3;stateT=0;
         }
+        introStep=5;stateT=0;
       }
-    }else if(introStep===3){
-      pose.lie=Math.min(1,stateT/1.1);
-      pose.rootY=0.77-pose.lie*0.49;
-      setFeetLie(pose.lie);
-      pose.tailCurl=pose.lie;
+    }else if(introStep===3||introStep===4){
+      introStep=5;stateT=0;
+    }else if(introStep===5){
+      setTailMood('idle');
+      var lk=smoothstep(Math.min(1,stateT/1.1));
+      pose.lie=lk;
+      pose.rootY=lerp(0.77,0.32,lk);
       pose.headYaw=Math.sin(stateT*0.85)*0.42;
+      setFeetLie(lk);
       if(stateT>3.2){introStep=6;pickPerchAction('stretch');return;}
     }
     py=ground;
@@ -1201,9 +1375,14 @@ function updateBehavior(dt){
     var u=clamp(trans.t/Math.max(0.05,trans.dur),0,1);
 
     if(trans.phase==='approach'||trans.phase==='runup'){
+      setTailMood('stalk');
       var isRun=trans.phase==='runup';
       var dx=trans.takeoffX-px;
-      face=dx>=0?1:-1;
+      var wantDir=dx>=0?1:-1;
+      if(Math.abs(dx)>12&&wantDir!==headingDir){
+        startTurnAround(wantDir,'transition');
+        return;
+      }
       var sp=scale*(isRun?1.58:1.02);
       px+=Math.sign(dx)*Math.min(Math.abs(dx),sp*dt);
       ground+=(trans.takeoffY-ground)*Math.min(1,dt*8);
@@ -1212,6 +1391,7 @@ function updateBehavior(dt){
       if(Math.abs(trans.takeoffX-px)<6||u>=1){
         px=trans.takeoffX;
         trans.t=0;
+        var launchDir=Math.abs(trans.landX-trans.takeoffX)>10?((trans.landX-trans.takeoffX)>=0?1:-1):headingDir;
         if(trans.kind==='leap'){
           trans.phase='coil';
           trans.dur=0.34;
@@ -1219,21 +1399,24 @@ function updateBehavior(dt){
           trans.phase='move';
           trans.dur=trans.kind==='stride_across'?0.52:0.68;
         }
+        if(launchDir!==headingDir){
+          startTurnAround(launchDir,'transition');
+          return;
+        }
       }
       py=ground;
       return;
     }
 
     if(trans.phase==='coil'){
-      face=trans.landX>=trans.takeoffX?1:-1;
+      setTailMood('stalk');
       var cu=smoothstep(u);
       pose.lie*=0.8;pose.sit*=0.8;pose.rear*=0.8;
-      pose.rootY=lerp(0.77,0.48,cu);
+      pose.rootY=lerp(0.77,0.52,cu);
       pose.pitch=lerp(0,0.14,cu);
-      pose.spineArch=lerp(0,0.14,cu);
+      pose.spineArch=lerp(0,0.16,cu);
       pose.headPitch=lerp(0,0.16,cu);
       pose.ear=-0.16*cu;
-      pose.tailAmp=0.22;pose.tailSpd=4.4;
       setFeetCoil();
       py=ground;
       if(u>=1){
@@ -1246,47 +1429,48 @@ function updateBehavior(dt){
     }
 
     if(trans.phase==='move'){
-      face=trans.landX>=trans.takeoffX?1:-1;
       allowLowFeet=true;
       if(trans.kind==='step_down'||trans.kind==='step_up'){
+        setTailMood('stalk');
         var su=smoothstep(u);
         px=lerp(trans.takeoffX,trans.landX,su);
         py=lerp(trans.takeoffY,trans.landY,su);
         ground=py;
         var goingDown=(trans.kind==='step_down');
-        pose.pitch=Math.sin(u*Math.PI)*(goingDown?-0.38:0.32);
-        pose.rootY=0.75-Math.sin(u*Math.PI)*0.06;
-        pose.headPitch=Math.sin(u*Math.PI)*(goingDown?-0.22:0.18);
+        pose.pitch=Math.sin(u*Math.PI)*(goingDown?-0.32:0.28);
+        pose.rootY=0.75-Math.sin(u*Math.PI)*0.05;
+        pose.headPitch=Math.sin(u*Math.PI)*(goingDown?-0.20:0.16);
         pose.spineArch=Math.sin(u*Math.PI)*(goingDown?-0.08:0.10);
-        pose.tailLift=Math.sin(u*Math.PI)*(goingDown?0.22:-0.15);
 
-        var frontY=clamp((py-trans.landY)/scale+0.04,-0.75,0.45);
-        var rearY=clamp((py-trans.takeoffY)/scale+0.04,-0.55,0.70);
+        var frontY=clamp((py-trans.landY)/scale+0.04,-0.65,0.40);
+        var rearY=clamp((py-trans.takeoffY)/scale+0.04,-0.48,0.62);
         var fBlend=smoothstep(clamp(u*1.7,0,1));
         var rBlend=smoothstep(clamp((u-0.35)/0.65,0,1));
         var fyA=lerp(0.08,frontY,fBlend)+Math.sin(fBlend*Math.PI)*0.06;
         var ryA=lerp(rearY,0.04,rBlend)+Math.sin(rBlend*Math.PI)*0.08;
         lerpFeet([
-          [lerp(0.92,0.88,u), fyA],
-          [lerp(0.42,0.34,u), lerp(0.05,frontY,smoothstep(clamp((u-0.12)*1.5,0,1)))],
-          [lerp(-0.98,-1.02,u), ryA],
-          [lerp(-0.68,-0.66,u), lerp(rearY,0.05,smoothstep(clamp((u-0.45)/0.55,0,1)))]
+          [lerp(0.88,0.84,u), fyA],
+          [lerp(0.40,0.32,u), lerp(0.05,frontY,smoothstep(clamp((u-0.12)*1.5,0,1)))],
+          [lerp(-0.96,-0.98,u), ryA],
+          [lerp(-0.66,-0.64,u), lerp(rearY,0.05,smoothstep(clamp((u-0.45)/0.55,0,1)))]
         ],0.38,[0,0,0,0]);
       }else if(trans.kind==='stride_across'){
+        setTailMood('stalk');
         var stu=smoothstep(u);
         px=lerp(trans.takeoffX,trans.landX,stu);
         py=lerp(trans.takeoffY,trans.landY,stu)-Math.sin(u*Math.PI)*Math.min(34,scale*0.24);
         ground=py;
-        pose.pitch=Math.cos(u*Math.PI)*0.16;
+        pose.pitch=Math.cos(u*Math.PI)*0.15;
         pose.rootY=0.76;
         pose.headPitch=0.06;
         lerpFeet([
-          [lerp(1.12,0.86,u), 0.04+Math.sin(u*Math.PI)*0.14],
-          [lerp(0.62,0.30,u), 0.04+Math.sin(u*Math.PI)*0.08],
-          [lerp(-1.14,-1.02,u), 0.04+Math.sin(u*Math.PI)*0.10],
-          [lerp(-0.82,-0.66,u), 0.04+Math.sin(u*Math.PI)*0.06]
+          [lerp(1.02,0.84,u), 0.04+Math.sin(u*Math.PI)*0.14],
+          [lerp(0.58,0.30,u), 0.04+Math.sin(u*Math.PI)*0.08],
+          [lerp(-1.06,-0.96,u), 0.04+Math.sin(u*Math.PI)*0.10],
+          [lerp(-0.78,-0.64,u), 0.04+Math.sin(u*Math.PI)*0.06]
         ],0.34,[0,0,0,0]);
       }else{
+        setTailMood('play');
         px=lerp(trans.takeoffX,trans.landX,u);
         var baseY=lerp(trans.takeoffY,trans.landY,u);
         var arc=4*u*(1-u)*trans.arcH;
@@ -1294,12 +1478,12 @@ function updateBehavior(dt){
         ground=py;
         var vx=Math.max(40,Math.abs(trans.landX-trans.takeoffX));
         var vy=(trans.landY-trans.takeoffY)-4*(1-2*u)*trans.arcH;
-        pose.pitch=clamp(-Math.atan2(vy,vx)*0.72,-0.48,0.48);
-        pose.rootY=0.74;
-        pose.spineArch=Math.sin(u*Math.PI)*-0.12;
+        pose.pitch=clamp(-Math.atan2(vy,vx)*0.64,-0.40,0.40);
+        pose.spineCurve*=0.82;
+        pose.rootY=0.75;
+        /* Fluid spinal extension at launch/apex and soft tuck before landing */
+        pose.spineArch=Math.sin(u*Math.PI)*-0.18+Math.max(0,u-0.65)*0.32;
         pose.headPitch=-pose.pitch*0.35;
-        pose.tailLift=-pose.pitch*0.30;
-        pose.tailAmp=0.16;pose.tailSpd=3.2;
         setFeetLeap(u);
       }
 
@@ -1321,12 +1505,12 @@ function updateBehavior(dt){
     }
 
     if(trans.phase==='land'){
+      setTailMood('idle');
       var lu=clamp(u,0,1);
       var dip=Math.sin(lu*Math.PI);
-      pose.rootY=0.77-dip*0.21;
-      pose.pitch=-dip*0.14;
-      pose.spineArch=dip*0.10;
-      pose.tailLift=dip*0.22;
+      pose.rootY=0.77-dip*0.18;
+      pose.pitch=-dip*0.12;
+      pose.spineArch=dip*0.12;
       pose.ear=0;
       setFeetStand(0.32);
       ground=trans.to.top;
@@ -1353,110 +1537,110 @@ function updateBehavior(dt){
   }
 
   if(action==='prowl'){
+    setTailMood('stalk');
     var b=curPerch?perchBounds(curPerch):{minX:px,maxX:px,cx:px};
     prowlTargetX=clamp(prowlTargetX,b.minX,b.maxX);
     var pdx=prowlTargetX-px;
     decayPose(dt);
     if(Math.abs(pdx)>5){
-      face=pdx>0?1:-1;
+      var wantDirP=pdx>0?1:-1;
+      if(wantDirP!==headingDir){
+        startTurnAround(wantDirP,'perch');
+        return;
+      }
       px+=Math.sign(pdx)*Math.min(Math.abs(pdx),scale*0.86*dt);
       gait(dt,true,0.92);
     }else{
       setFeetStand(0.20);
-      pose.headYaw=Math.sin(stateT*1.6)*0.24;
+      pose.walkSway*=0.85;
     }
   }else if(action==='sit'){
-    var sIn=smoothstep(Math.min(1,stateT/0.65));
-    var sOut=stateT>actionDur-0.55?smoothstep((actionDur-stateT)/0.55):1;
-    var sk=sIn*sOut;
+    setTailMood('idle');
+    var sk=smoothstep(Math.min(1,stateT/0.65))*(stateT>actionDur-0.55?smoothstep((actionDur-stateT)/0.55):1);
+    pose.lie*=0.85;pose.rear*=0.85;pose.spineArch*=0.85;pose.spineCurve*=0.85;pose.walkSway*=0.85;
     pose.sit=sk;
-    pose.lie*=0.85;pose.rear*=0.85;
-    pose.rootY=lerp(0.77,0.46,sk);
+    pose.rootY=lerp(0.77,0.52,sk);
     pose.pitch*=0.85;
-    pose.headYaw=Math.sin(stateT*0.95)*0.40*sk;
-    pose.headPitch=Math.sin(stateT*1.3)*0.08*sk;
-    pose.tailCurl=0.85*sk;
-    pose.yaw+=(BASE_YAW-pose.yaw)*Math.min(1,dt*5);
-    if(sk>0.25)setFeetSit();else setFeetStand(0.20);
+    pose.headYaw=Math.sin(stateT*1.3)*0.30*sk;
+    pose.headPitch=Math.sin(stateT*0.9)*0.08*sk;
+    pose.yaw+=wrapAng(headingYaw(headingDir)-pose.yaw)*Math.min(1,dt*5);
+    if(sk>0.2)setFeetSit();else setFeetStand(0.20);
   }else if(action==='lie'){
-    var lIn=smoothstep(Math.min(1,stateT/0.85));
-    var lOut=stateT>actionDur-0.65?smoothstep((actionDur-stateT)/0.65):1;
-    var lk=lIn*lOut;
+    setTailMood('idle');
+    var lk=smoothstep(Math.min(1,stateT/0.85))*(stateT>actionDur-0.65?smoothstep((actionDur-stateT)/0.65):1);
+    pose.sit*=0.85;pose.rear*=0.85;pose.spineArch*=0.85;pose.spineCurve*=0.85;pose.walkSway*=0.85;
     pose.lie=lk;
-    pose.sit*=0.85;pose.rear*=0.85;
-    pose.rootY=lerp(0.77,0.28,lk);
+    pose.rootY=lerp(0.77,0.32,lk);
     pose.pitch*=0.85;
-    pose.headYaw=Math.sin(stateT*0.78)*0.46*lk;
+    pose.headYaw=Math.sin(stateT*0.95)*0.36*lk;
     pose.headPitch=Math.sin(stateT*1.15)*0.09*lk;
-    pose.tailCurl=0.9*lk;
-    pose.tailAmp=0.14;
-    pose.yaw+=(BASE_YAW-pose.yaw)*Math.min(1,dt*5);
+    pose.yaw+=wrapAng(headingYaw(headingDir)-pose.yaw)*Math.min(1,dt*5);
     if(lk>0.2)setFeetLie(lk);else setFeetStand(0.20);
   }else if(action==='swivel360'){
+    setTailMood('play');
     var sw=smoothstep(stateT/actionDur);
-    pose.lie*=0.85;pose.sit*=0.85;pose.rear*=0.85;
+    pose.lie*=0.85;pose.sit*=0.85;pose.rear*=0.85;pose.walkSway*=0.85;
     pose.rootY+=(0.77-pose.rootY)*Math.min(1,dt*6);
     pose.pitch*=0.85;
-    pose.yaw=BASE_YAW+sw*Math.PI*2*swivelDir;
-    pose.headYaw=Math.sin(sw*Math.PI)*0.38*swivelDir;
-    pose.spineCurve=Math.sin(sw*Math.PI)*0.34*swivelDir;
-    pose.tailAmp=0.18;pose.tailSpd=2.8;
-    setFeetPivot(stateT);
+    pose.yaw=headingYaw(headingDir)+sw*Math.PI*2*swivelDir;
+    pose.headYaw=Math.sin(sw*Math.PI)*0.42*swivelDir;
+    pose.spineCurve=Math.sin(sw*Math.PI)*0.56*swivelDir;
+    setFeetPivot(stateT,false);
   }else if(action==='curve'){
+    setTailMood('play');
     var cu=stateT/actionDur;
     var env=Math.sin(cu*Math.PI);
-    pose.lie*=0.85;pose.sit*=0.85;pose.rear*=0.85;
+    pose.lie*=0.85;pose.sit*=0.85;pose.rear*=0.85;pose.walkSway*=0.85;
     pose.rootY+=(0.76-pose.rootY)*Math.min(1,dt*6);
     pose.pitch=Math.sin(cu*Math.PI*2)*0.06;
-    pose.spineCurve=Math.sin(cu*Math.PI*2)*0.62*curveDir*env;
-    pose.headYaw=pose.spineCurve*0.55;
-    pose.tailAmp=0.22;pose.tailSpd=2.6;
-    pose.yaw+=(BASE_YAW-pose.yaw)*Math.min(1,dt*5);
+    pose.spineCurve=Math.sin(cu*Math.PI*2)*0.72*curveDir*env;
+    pose.headYaw=pose.spineCurve*0.52;
+    pose.yaw+=wrapAng(headingYaw(headingDir)-pose.yaw)*Math.min(1,dt*5);
     setFeetStand(0.18);
   }else if(action==='stretch'){
+    setTailMood('play');
     var stIn=smoothstep(Math.min(1,stateT/0.75));
     var stOut=stateT>actionDur-0.65?smoothstep((actionDur-stateT)/0.65):1;
     var stk=stIn*stOut;
-    pose.lie*=0.85;pose.sit*=0.85;pose.rear*=0.85;
-    pose.rootY=lerp(0.77,0.84,stk);
-    pose.pitch=-0.38*stk;
-    pose.spineArch=0.24*stk;
-    pose.headPitch=0.28*stk;
+    pose.lie*=0.85;pose.sit*=0.85;pose.rear*=0.85;pose.spineCurve*=0.85;pose.walkSway*=0.85;
+    pose.rootY=lerp(0.77,0.80,stk);
+    pose.pitch=-0.34*stk;
+    pose.spineArch=0.34*stk;
+    pose.headPitch=0.30*stk;
     pose.headYaw=Math.sin(stateT*1.2)*0.10*stk;
-    pose.tailLift=0.38*stk;
-    pose.tailCurl=0.45*stk;
     pose.ear=-0.12*stk;
-    pose.yaw+=(BASE_YAW-pose.yaw)*Math.min(1,dt*5);
+    pose.yaw+=wrapAng(headingYaw(headingDir)-pose.yaw)*Math.min(1,dt*5);
     if(stk>0.2)setFeetStretch();else setFeetStand(0.20);
   }else if(action==='hind_reach'){
+    setTailMood('play');
     var rIn=smoothstep(Math.min(1,stateT/0.62));
     var rOut=stateT>actionDur-0.58?smoothstep((actionDur-stateT)/0.58):1;
     var rk=rIn*rOut;
-    pose.lie*=0.85;pose.sit*=0.85;
+    pose.lie*=0.85;pose.sit*=0.85;pose.spineArch*=0.85;pose.spineCurve*=0.85;pose.walkSway*=0.85;
     pose.rear=rk;
-    pose.rootY=lerp(0.77,0.62,rk);
+    pose.rootY=lerp(0.77,0.68,rk);
     pose.pitch*=0.85;
-    pose.headPitch=0.22*rk;
+    pose.headPitch=0.20*rk;
     pose.headYaw=Math.sin(stateT*1.8)*0.22*rk;
     pose.ear=-0.14*rk;
-    pose.tailAmp=0.18;pose.tailSpd=2.8;
-    pose.yaw+=(BASE_YAW-pose.yaw)*Math.min(1,dt*5);
+    pose.yaw+=wrapAng(headingYaw(headingDir)-pose.yaw)*Math.min(1,dt*5);
     if(rk>0.18)setFeetHindReach(stateT);else setFeetStand(0.20);
   }else if(action==='sniff'){
+    setTailMood('stalk');
     var snIn=smoothstep(Math.min(1,stateT/0.45));
     var snOut=stateT>actionDur-0.45?smoothstep((actionDur-stateT)/0.45):1;
     var snk=snIn*snOut;
-    pose.lie*=0.85;pose.sit*=0.85;pose.rear*=0.85;
+    pose.lie*=0.85;pose.sit*=0.85;pose.rear*=0.85;pose.spineArch*=0.85;pose.spineCurve*=0.85;pose.walkSway*=0.85;
     pose.rootY=lerp(0.77,0.72,snk);
     pose.pitch=-0.12*snk;
     pose.headPitch=(-0.38+Math.sin(stateT*7.5)*0.06)*snk;
     pose.headYaw=Math.sin(stateT*2.2)*0.24*snk;
-    pose.yaw+=(BASE_YAW-pose.yaw)*Math.min(1,dt*5);
+    pose.yaw+=wrapAng(headingYaw(headingDir)-pose.yaw)*Math.min(1,dt*5);
     setFeetStand(0.20);
   }
 
   if(stateT>=actionDur){
-    pose.yaw=BASE_YAW;
+    pose.yaw=headingYaw(headingDir);
     if(perches.length>1&&(visitsOnPerch>=2||Math.random()<0.62)){
       var nextP=pickNextPerch();
       if(nextP&&nextP!==curPerch){
@@ -1504,7 +1688,7 @@ function hitPanther(x,y){
   var cy=Math.cos(pose.yaw),sy=Math.sin(pose.yaw);
   for(var i=0;i<NB;i++){
     var x2=wp[i*3]*cy+wp[i*3+2]*sy;
-    var sx=px+face*x2*scale;
+    var sx=px+x2*scale;
     var syy=py-wp[i*3+1]*scale;
     if(sx<minx)minx=sx;if(sx>maxx)maxx=sx;if(syy<miny)miny=syy;if(syy>maxy)maxy=syy;
   }
@@ -1517,7 +1701,7 @@ function vocalForReaction(rName){
   return 'chuff';
 }
 function triggerRandomReaction(cx,forcedName){
-  clickX=cx!==undefined?cx:px+face*80;
+  clickX=cx!==undefined?cx:px+headingDir*80;
   if(forcedName&&REACTIONS.indexOf(forcedName)!==-1){
     reactName=forcedName;
   }else{
@@ -1547,11 +1731,12 @@ function frame(now){
   var dt=Math.min(0.05,(now-last)/1000||0.016);last=now;
   if(!REDUCED&&!manualPose)time+=dt;
   updateBehavior(REDUCED?0:dt);
+  updateTail(REDUCED?0:dt);
   if(REDUCED&&!manualPose&&state==='intro'&&introStep<3){
     collectPerches();
     var p0=perches[0];
     if(p0){curPerch=p0;px=perchBounds(p0).cx;ground=p0.top;py=ground;}
-    pose.lie=1;pose.rootY=0.28;setFeetLie(1);introStep=3;
+    pose.lie=1;pose.rootY=0.32;setFeetLie(1);introStep=3;
   }
   if(!manualPose){
     var topNeed=state==='transition'?scale*0.55:scale*0.85;
@@ -1568,7 +1753,6 @@ function frame(now){
   gl.uniform2f(U.uView,W,H);
   gl.uniform2f(U.uOrg,px,py);
   gl.uniform1f(U.uScale,scale);
-  gl.uniform1f(U.uFace,face);
   gl.uniform1f(U.uYaw,pose.yaw);
   gl.uniform1f(U.uPx,Math.max(1.0,scale/140)*dpr);
   gl.uniform1f(U.uTime,time);
@@ -1585,15 +1769,17 @@ var api={
     return {
       ready:ready,state:state,introStep:introStep,action:action,
       transKind:trans.kind,transPhase:trans.phase,transU:trans.dur?clamp(trans.t/trans.dur,0,1):0,
+      turnActive:turn.active,turnU:turn.dur?clamp(turn.t/turn.dur,0,1):0,
       reactName:reactName,
+      tailMood:tailMood,tailMotif:tailMotif,
       lastSound:lastSound,
       perchLabel:curPerch?curPerch.label:null,
       perchCount:perches.length,
-      px:px,py:py,scale:scale,face:face,
+      px:px,py:py,scale:scale,headingDir:headingDir,
       yaw:pose.yaw,pitch:pose.pitch,rootY:pose.rootY,
       lie:pose.lie,sit:pose.sit,rear:pose.rear,jaw:pose.jaw,
       spineArch:pose.spineArch,spineCurve:pose.spineCurve,
-      count:COUNT,total:TOTAL,page:document.body.dataset.page
+      nb:NB,count:COUNT,total:TOTAL,page:document.body.dataset.page
     };
   },
   perches:function(){
@@ -1610,13 +1796,22 @@ var api={
       px=b.cx;ground=curPerch.top;py=ground;
     }
     introStep=6;
+    if(name==='turn_around'){
+      startTurnAround(-headingDir,'perch');
+      return 'turn_around';
+    }
     if(REACTIONS.indexOf(name)!==-1){
-      return triggerRandomReaction(px+face*90,name);
+      return triggerRandomReaction(px+headingDir*90,name);
     }
     if(PERCH_ACTIONS.indexOf(name)!==-1){
       pickPerchAction(name);return action;
     }
     return triggerRandomReaction();
+  },
+  triggerTurnAround:function(dir){
+    introStep=6;
+    startTurnAround(dir!==undefined?dir:-headingDir,'perch');
+    return true;
   },
   triggerLeapTo:function(idxOrLabel){
     collectPerches();
@@ -1661,7 +1856,7 @@ var api={
     if(o.px!==undefined)px=o.px;
     if(o.py!==undefined){py=o.py;ground=o.py;}
     if(o.scale!==undefined)scale=o.scale;
-    if(o.face!==undefined)face=o.face;
+    if(o.headingDir!==undefined){headingDir=o.headingDir>=0?1:-1;pose.yaw=headingYaw(headingDir);}
     if(o.yaw!==undefined)pose.yaw=o.yaw;
     if(o.pitch!==undefined)pose.pitch=o.pitch;
     if(o.rootY!==undefined)pose.rootY=o.rootY;
@@ -1674,6 +1869,7 @@ var api={
     if(o.ear!==undefined)pose.ear=o.ear;
     if(o.headYaw!==undefined)pose.headYaw=o.headYaw;
     if(o.headPitch!==undefined)pose.headPitch=o.headPitch;
+    if(o.tailMood!==undefined)setTailMood(o.tailMood);
     if(o.state!==undefined){state=o.state;stateT=o.stateT||0;}
   }
 };
