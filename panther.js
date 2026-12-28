@@ -1,4 +1,4 @@
-/* DART Meadow Studio: the Blue Panther (v12 — full-breadth 3D muscular cloud,
+/* DART Meadow Studio: the Blue Panther (v13 — full-breadth 3D muscular cloud,
    38-bone dense spine/ribcage rig, strict one-way anatomical quadruped leg IK,
    true 3D curl-and-step turnarounds with zero mirror flipping, expressive 3D
    mood-driven tail motion, and Web Audio big-cat vocals).
@@ -234,158 +234,102 @@ fetch(binUrl).then(function(r){if(!r.ok)throw new Error('panther.bin '+r.status)
   if(!run)run=requestAnimationFrame(frame);
 }).catch(function(e){console.warn('panther load',e);cv.remove()});
 
-/* ---------------- Web Audio API big-cat vocal synthesizer ---------------- */
-var audioCtx=null,noiseBuf=null,satCurve=null;
-var lastSound={kind:null,count:0,ctxState:'uninitialized'};
+/* ---------------- Real Big-Cat Audio Engine (preloaded real recordings via Web Audio + HTMLAudio fallback) ---------------- */
+var SOUND_FILES={
+  growl:['/sounds/panther_growl_1.mp3?v=13','/sounds/panther_growl_2.mp3?v=13'],
+  snarl:['/sounds/panther_snarl_1.mp3?v=13','/sounds/panther_snarl_2.mp3?v=13'],
+  rumble:['/sounds/panther_rumble.mp3?v=13']
+};
+var ALL_SOUND_URLS=SOUND_FILES.growl.concat(SOUND_FILES.snarl,SOUND_FILES.rumble);
+var audioCtx=null;
+var rawAudio={};
+var decodedAudio={};
+var activeSrc=null;
+var lastSound={kind:null,url:null,count:0,fetched:0,decoded:0,ctxState:'uninitialized'};
+
+/* Eagerly preload compact MP3 buffers (85 KB total) so first click playback is instant */
+ALL_SOUND_URLS.forEach(function(url){
+  fetch(url).then(function(r){
+    if(!r.ok)throw new Error('sound '+r.status);
+    return r.arrayBuffer();
+  }).then(function(buf){
+    rawAudio[url]=buf;
+    lastSound.fetched=Object.keys(rawAudio).length;
+    if(audioCtx)decodeOne(url);
+  }).catch(function(){});
+});
+
+function decodeOne(url){
+  if(!audioCtx||!rawAudio[url]||decodedAudio[url])return Promise.resolve(decodedAudio[url]||null);
+  return audioCtx.decodeAudioData(rawAudio[url].slice(0)).then(function(ab){
+    decodedAudio[url]=ab;
+    lastSound.decoded=Object.keys(decodedAudio).length;
+    return ab;
+  }).catch(function(){return null;});
+}
 
 function ensureAudio(){
   var AC=window.AudioContext||window.webkitAudioContext;
   if(!AC)return null;
   if(!audioCtx){
     audioCtx=new AC();
-    var sr=audioCtx.sampleRate;
-    var len=sr*2;
-    noiseBuf=audioCtx.createBuffer(1,len,sr);
-    var ch=noiseBuf.getChannelData(0);
-    var b0=0,b1=0,b2=0;
-    for(var i=0;i<len;i++){
-      var w=Math.random()*2-1;
-      b0=0.997*b0+w*0.029;
-      b1=0.985*b1+w*0.032;
-      b2=0.950*b2+w*0.048;
-      ch[i]=clamp((b0+b1+b2+w*0.18)*1.6,-1,1);
-    }
-    satCurve=new Float32Array(1024);
-    for(var k=0;k<1024;k++){
-      var x=k/512-1;
-      satCurve[k]=Math.tanh(2.4*x);
-    }
+    ALL_SOUND_URLS.forEach(function(u){if(rawAudio[u])decodeOne(u);});
   }
   if(audioCtx.state==='suspended'){
     try{audioCtx.resume().catch(function(){});}catch(e){}
   }
+  lastSound.ctxState=audioCtx.state;
   return audioCtx;
+}
+
+function playDecoded(ctx,ab,kind,url){
+  if(activeSrc){try{activeSrc.stop();}catch(e){} activeSrc=null;}
+  var src=ctx.createBufferSource();
+  src.buffer=ab;
+  src.playbackRate.value=0.93+Math.random()*0.14;
+  var gain=ctx.createGain();
+  gain.gain.value=(kind==='rumble')?0.58:0.72;
+  src.connect(gain);
+  gain.connect(ctx.destination);
+  src.start(0);
+  activeSrc=src;
+  src.onended=function(){if(activeSrc===src)activeSrc=null;};
+  lastSound.kind=kind;
+  lastSound.url=url;
+  lastSound.count+=1;
+  lastSound.ctxState=ctx.state;
+}
+
+function playFallbackAudio(url,kind){
+  try{
+    var el=new Audio(url);
+    el.volume=(kind==='rumble')?0.58:0.72;
+    el.playbackRate=0.94+Math.random()*0.12;
+    var p=el.play();
+    if(p&&p.catch)p.catch(function(){});
+    lastSound.kind=kind;
+    lastSound.url=url;
+    lastSound.count+=1;
+  }catch(e){}
 }
 
 function playVocal(kind){
   try{
+    var list=SOUND_FILES[kind]||SOUND_FILES.growl;
+    var url=list[(Math.random()*list.length)|0];
     var ctx=ensureAudio();
-    if(!ctx)return;
-    var now=ctx.currentTime+0.01;
-    var master=ctx.createGain();
-    var comp=ctx.createDynamicsCompressor();
-    comp.threshold.value=-14;comp.knee.value=12;comp.ratio.value=6;comp.attack.value=0.005;comp.release.value=0.14;
-    var shaper=ctx.createWaveShaper();
-    shaper.curve=satCurve;shaper.oversample='2x';
-    master.gain.value=0.40;
-    shaper.connect(comp);comp.connect(master);master.connect(ctx.destination);
-
-    if(kind==='growl'){
-      var dur=1.42;
-      var env=ctx.createGain();
-      env.gain.setValueAtTime(0.001,now);
-      env.gain.linearRampToValueAtTime(0.95,now+0.14);
-      env.gain.setValueAtTime(0.90,now+0.55);
-      env.gain.exponentialRampToValueAtTime(0.001,now+dur);
-      var flutterGain=ctx.createGain();
-      flutterGain.gain.value=0.68;
-      var lfo=ctx.createOscillator();
-      lfo.type='sine';
-      lfo.frequency.setValueAtTime(32,now);
-      lfo.frequency.linearRampToValueAtTime(24,now+dur);
-      var lfoAmt=ctx.createGain();
-      lfoAmt.gain.value=0.34;
-      lfo.connect(lfoAmt);lfoAmt.connect(flutterGain.gain);
-      var o1=ctx.createOscillator();o1.type='sawtooth';
-      o1.frequency.setValueAtTime(84,now);
-      o1.frequency.exponentialRampToValueAtTime(62,now+0.55);
-      o1.frequency.exponentialRampToValueAtTime(52,now+dur);
-      var o2=ctx.createOscillator();o2.type='sawtooth';
-      o2.frequency.setValueAtTime(87.5,now);
-      o2.frequency.exponentialRampToValueAtTime(64.5,now+0.55);
-      o2.frequency.exponentialRampToValueAtTime(54,now+dur);
-      var sub=ctx.createOscillator();sub.type='triangle';
-      sub.frequency.setValueAtTime(42,now);
-      sub.frequency.exponentialRampToValueAtTime(28,now+dur);
-      var subG=ctx.createGain();subG.gain.value=0.45;
-      sub.connect(subG);subG.connect(flutterGain);
-      var glotMix=ctx.createGain();glotMix.gain.value=0.55;
-      o1.connect(glotMix);o2.connect(glotMix);glotMix.connect(flutterGain);
-      var formants=[[180,3.2,0.85],[480,4.0,0.60],[1100,3.5,0.32]];
-      for(var fi=0;fi<formants.length;fi++){
-        var bp=ctx.createBiquadFilter();
-        bp.type='bandpass';
-        bp.frequency.setValueAtTime(formants[fi][0]*1.08,now);
-        bp.frequency.exponentialRampToValueAtTime(formants[fi][0]*0.86,now+dur);
-        bp.Q.value=formants[fi][1];
-        var fg=ctx.createGain();fg.gain.value=formants[fi][2];
-        flutterGain.connect(bp);bp.connect(fg);fg.connect(env);
-      }
-      var ns=ctx.createBufferSource();ns.buffer=noiseBuf;ns.loop=true;
-      var nbp=ctx.createBiquadFilter();nbp.type='bandpass';
-      nbp.frequency.setValueAtTime(620,now);nbp.frequency.exponentialRampToValueAtTime(290,now+dur);
-      nbp.Q.value=1.8;
-      var ng=ctx.createGain();ng.gain.value=0.42;
-      ns.connect(nbp);nbp.connect(ng);ng.connect(env);
-      env.connect(shaper);
-      o1.start(now);o2.start(now);sub.start(now);lfo.start(now);ns.start(now);
-      o1.stop(now+dur+0.05);o2.stop(now+dur+0.05);sub.stop(now+dur+0.05);lfo.stop(now+dur+0.05);ns.stop(now+dur+0.05);
-    }else if(kind==='snarl'){
-      var durS=1.08;
-      var envS=ctx.createGain();
-      envS.gain.setValueAtTime(0.001,now);
-      envS.gain.linearRampToValueAtTime(1.0,now+0.06);
-      envS.gain.exponentialRampToValueAtTime(0.45,now+0.42);
-      envS.gain.exponentialRampToValueAtTime(0.001,now+durS);
-      var nsS=ctx.createBufferSource();nsS.buffer=noiseBuf;nsS.loop=true;
-      var raspG=ctx.createGain();raspG.gain.value=0.72;
-      var raspLfo=ctx.createOscillator();raspLfo.type='sawtooth';raspLfo.frequency.value=36;
-      var raspAmt=ctx.createGain();raspAmt.gain.value=0.28;
-      raspLfo.connect(raspAmt);raspAmt.connect(raspG.gain);
-      nsS.connect(raspG);
-      var uForm=[[1100,2.8,0.72],[2350,2.4,0.52]];
-      for(var ui=0;ui<uForm.length;ui++){
-        var ubp=ctx.createBiquadFilter();ubp.type='bandpass';
-        ubp.frequency.setValueAtTime(uForm[ui][0],now);
-        ubp.frequency.exponentialRampToValueAtTime(uForm[ui][0]*0.75,now+durS);
-        ubp.Q.value=uForm[ui][1];
-        var ug=ctx.createGain();ug.gain.value=uForm[ui][2];
-        raspG.connect(ubp);ubp.connect(ug);ug.connect(envS);
-      }
-      var lo=ctx.createOscillator();lo.type='sawtooth';
-      lo.frequency.setValueAtTime(98,now);
-      lo.frequency.exponentialRampToValueAtTime(58,now+durS);
-      var lbp=ctx.createBiquadFilter();lbp.type='bandpass';lbp.frequency.value=340;lbp.Q.value=2.4;
-      var lg=ctx.createGain();lg.gain.value=0.58;
-      lo.connect(lbp);lbp.connect(lg);lg.connect(envS);
-      envS.connect(shaper);
-      nsS.start(now);raspLfo.start(now);lo.start(now);
-      nsS.stop(now+durS+0.05);raspLfo.stop(now+durS+0.05);lo.stop(now+durS+0.05);
-    }else{
-      for(var p=0;p<2;p++){
-        var t0=now+p*0.21;
-        var pDur=0.22;
-        var pe=ctx.createGain();
-        pe.gain.setValueAtTime(0.001,t0);
-        pe.gain.linearRampToValueAtTime(0.75,t0+0.035);
-        pe.gain.exponentialRampToValueAtTime(0.001,t0+pDur);
-        var pn=ctx.createBufferSource();pn.buffer=noiseBuf;pn.loop=true;
-        var pbp=ctx.createBiquadFilter();pbp.type='bandpass';
-        pbp.frequency.setValueAtTime(520-p*80,t0);
-        pbp.frequency.exponentialRampToValueAtTime(210,t0+pDur);
-        pbp.Q.value=2.0;
-        var po=ctx.createOscillator();po.type='triangle';
-        po.frequency.setValueAtTime(102-p*14,t0);
-        po.frequency.exponentialRampToValueAtTime(62,t0+pDur);
-        var pog=ctx.createGain();pog.gain.value=0.40;
-        pn.connect(pbp);pbp.connect(pe);
-        po.connect(pog);pog.connect(pe);
-        pe.connect(shaper);
-        pn.start(t0);po.start(t0);
-        pn.stop(t0+pDur+0.04);po.stop(t0+pDur+0.04);
-      }
+    if(ctx&&decodedAudio[url]){
+      playDecoded(ctx,decodedAudio[url],kind,url);
+      return;
     }
-    lastSound={kind:kind,count:lastSound.count+1,ctxState:ctx.state};
+    if(ctx&&rawAudio[url]){
+      decodeOne(url).then(function(ab){
+        if(ab)playDecoded(ctx,ab,kind,url);
+        else playFallbackAudio(url,kind);
+      });
+      return;
+    }
+    playFallbackAudio(url,kind);
   }catch(e){}
 }
 
@@ -1696,9 +1640,9 @@ function hitPanther(x,y){
   return x>=minx-pad&&x<=maxx+pad&&y>=miny-pad&&y<=maxy+pad;
 }
 function vocalForReaction(rName){
-  if(rName==='growl')return Math.random()<0.55?'growl':'snarl';
-  if(rName==='head_shake')return 'snarl';
-  return 'chuff';
+  if(rName==='growl')return 'growl';
+  if(rName==='head_shake'||rName==='rear_swat')return 'snarl';
+  return Math.random()<0.55?'rumble':'growl';
 }
 function triggerRandomReaction(cx,forcedName){
   clickX=cx!==undefined?cx:px+headingDir*80;
