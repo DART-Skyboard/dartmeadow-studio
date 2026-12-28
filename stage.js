@@ -27,6 +27,7 @@ uniform int uMA,uMB;
 uniform float uBeat,uBlur,uFan;uniform vec4 uSway; /* hummingbird: wing phase, shutter length, tail spread, body+tail swing */
 uniform mat3 uRA,uRB;uniform vec3 uOA,uOB;uniform vec2 uPtr;
 uniform vec3 uLoA,uHiA,uTipA,uLoB,uHiB,uTipB;
+uniform vec4 uCat,uCatWake;
 out vec3 vC;out float vA;
 float h(float n){return fract(sin(n*12.9898)*43758.5453);}
 /*@bird-act*/
@@ -57,7 +58,25 @@ vec3 act(int m,vec3 p,vec2 v,float id,inout vec3 n,out float fast){
   if(m==2){p.y+=sin(t*.9+p.z*.5)*.03;}
   else if(m==3){float g=sin(t*.7+p.x*.9)+.5*sin(t*1.7+p.z*2.);p.x+=v.y*g*.05;p.y+=v.y*sin(t*2.6+id)*.006;p.z+=v.y*cos(t*.6+p.y)*.03;}
   else if(m==4){p.z+=sin(t*.8+p.y*1.4)*.015;}
-  else if(m==5){float g=sin(p.x*1.1+p.z*.6-t*1.1)+.55*sin(p.x*2.7-p.z*1.9-t*1.9);p.x+=v.y*(.16+g*.15);p.y-=v.y*v.y*abs(g)*.05;}
+  else if(m==5){
+    float seg=floor(v.y*16.0+0.5)/16.0;
+    float fl=mix(v.y,seg,0.45);
+    float bend=fl*fl*(1.45-0.45*fl);
+    float g=sin(p.x*1.1+p.z*.6-t*1.1)+.55*sin(p.x*2.7-p.z*1.9-t*1.9);
+    p.x+=bend*(.16+g*.15);p.y-=bend*abs(g)*.05;
+    if(uCat.w>0.001){
+      vec2 d2=p.xz-uCat.xy;float dist=length(d2)+1e-4;
+      float push=smoothstep(uCat.z,0.0,dist)*uCat.w;
+      p.xz+=(d2/dist)*bend*push*0.85;
+      p.y-=bend*push*0.36;
+    }
+    if(uCatWake.w>0.001){
+      vec2 w2=p.xz-uCatWake.xy;float wd=length(w2)+1e-4;
+      float wf=smoothstep(uCatWake.z,0.0,wd)*uCatWake.w;
+      float osc=sin(t*15.0-wd*5.5)*bend*wf*0.24;
+      p.x+=osc;p.z+=osc*0.65;
+    }
+  }
   return p;
 }
 /*@bird-tint*/
@@ -157,6 +176,23 @@ function begin(item){
 /* How the hummingbird flies: it hangs dead still, then darts, brakes with its tail and settles. The head leads and holds
    its line; body and tail are dragged after it on springs. */
 var fly={x:0,y:0,z:0,vx:0,vy:0,vz:0,tx:0,ty:0,tz:0,yaw:0,vyaw:0,tyaw:0,roll:0,pitch:0,bx:0,bz:0,vbx:0,vbz:0,qx:0,qz:0,vqx:0,vqz:0,fan:0,beat:.6,wait:1.6,sip:0,calm:0};
+var bInt={active:false,phase:'idle',t:0,dur:1.2,nextIn:19+Math.random()*9,scale:1,ox:0,oy:0,p0:[0,0],p1:[0,0],p2:[0,0],p3:[0,0]};
+var catCol={x:0,z:0,r:0.9,w:0,wx:0,wz:0,wr:1.2,ww:0};
+function startBirdInteract(){
+  if(!B||B.sc.mode!==1||menu||still)return false;
+  var si=window.__studioInteract;
+  if(!si||!si.panther)return false;
+  var asp=W/H;
+  bInt.active=true;bInt.phase='swoop';bInt.t=0;bInt.dur=1.25;
+  bInt.p0=[B.pl.x+fly.x/(asp*2),B.pl.y+fly.y/2];
+  var hDir=si.panther.headingDir>=0?1:-1;var nx=((si.panther.noseX+hDir*52)/W)*2-1,ny=1-((si.panther.noseY-8)/H)*2;
+  bInt.p3=[nx,ny];
+  bInt.p1=[bInt.p0[0]-0.28,bInt.p0[1]+0.16];
+  bInt.p2=[bInt.p3[0]+0.15,bInt.p3[1]-0.26];
+  si.bird={active:true,phase:'swoop',screenX:(bInt.p0[0]*0.5+0.5)*W,screenY:(0.5-bInt.p0[1]*0.5)*H,scale:1};
+  return true;
+}
+window.__startBirdInteract=startBirdInteract;
 function dart(ax,ay){
   var f=fly,w=mobile?.3:.62,h=mobile?.26:.42,x,y,n=0;
   if(ax!==undefined){x=f.x+ax;y=f.y+ay}else do{x=(Math.random()*2-1)*w;y=(Math.random()*2-1)*h}while(Math.hypot(x-f.x,y-f.y)<w*.7&&++n<12);
@@ -166,6 +202,48 @@ function dart(ax,ay){
 }
 function flight(dt){
   var f=fly,n=Math.max(1,Math.ceil(dt/.009)),h=dt/n;
+  var si=window.__studioInteract;
+  if(B&&B.sc.mode===1&&!menu&&!still&&si&&si.panther){
+    if(!bInt.active){
+      bInt.nextIn-=dt;
+      if(bInt.nextIn<=0){bInt.nextIn=20+Math.random()*10;startBirdInteract();}
+    }else{
+      bInt.t+=dt;
+      var bu=Math.min(1,bInt.t/Math.max(0.05,bInt.dur));
+      var bs=bu*bu*(3-2*bu);
+      var hDir=si.panther.headingDir>=0?1:-1;var noseNx=((si.panther.noseX+hDir*52)/W)*2-1,noseNy=1-((si.panther.noseY-8)/H)*2;
+      var rumpNx=(si.panther.rumpX/W)*2-1,rumpNy=1-(si.panther.rumpY/H)*2;
+      if(bInt.phase==='swoop'){
+        var om=1-bs;
+        bInt.ox=om*om*om*bInt.p0[0]+3*om*om*bs*bInt.p1[0]+3*om*bs*bs*bInt.p2[0]+bs*bs*bs*noseNx;
+        bInt.oy=om*om*om*bInt.p0[1]+3*om*om*bs*bInt.p1[1]+3*om*bs*bs*bInt.p2[1]+bs*bs*bs*noseNy;
+        bInt.scale=1+(0.15-1)*bs;
+        f.tyaw=(noseNx<bInt.p0[0])?-1.1:1.1;
+        if(bu>=1){bInt.phase='stare';bInt.t=0;bInt.dur=2.4;}
+      }else if(bInt.phase==='stare'){
+        bInt.ox=noseNx+Math.sin(time*4.5)*0.015;
+        bInt.oy=noseNy+Math.cos(time*5.8)*0.012;
+        bInt.scale=0.15;
+        f.tyaw=si.panther.headingDir>=0?-1.35:1.35;
+        if(bu>=1){bInt.phase='dart_around';bInt.t=0;bInt.dur=1.55;bInt.p0=[bInt.ox,bInt.oy];}
+      }else if(bInt.phase==='dart_around'){
+        var zip=Math.min(1,bu*2.4);zip=zip*zip*(3-2*zip);
+        bInt.ox=bInt.p0[0]+(rumpNx-bInt.p0[0])*zip+Math.sin(bu*Math.PI)*0.06;
+        bInt.oy=bInt.p0[1]+(rumpNy+0.14-bInt.p0[1])*zip+Math.sin(bu*Math.PI)*0.10;
+        bInt.scale=0.15;
+        f.tyaw=rumpNx>bInt.p0[0]?1.2:-1.2;
+        if(bu>=1){bInt.phase='return';bInt.t=0;bInt.dur=1.1;bInt.p0=[bInt.ox,bInt.oy];}
+      }else if(bInt.phase==='return'){
+        var tx=B.pl.x,ty=B.pl.y;
+        bInt.ox=bInt.p0[0]+(tx-bInt.p0[0])*bs;
+        bInt.oy=bInt.p0[1]+(ty-bInt.p0[1])*bs+Math.sin(bs*Math.PI)*0.12;
+        bInt.scale=0.15+(1-0.15)*bs;
+        f.tyaw=0;
+        if(bu>=1){bInt.active=false;bInt.phase='idle';bInt.scale=1;}
+      }
+      si.bird={active:bInt.active,phase:bInt.phase,screenX:(bInt.ox*0.5+0.5)*W,screenY:(0.5-bInt.oy*0.5)*H,scale:bInt.scale};
+    }
+  }
   f.calm-=dt;
   if((f.wait-=dt)<0){if(f.sip>0||Math.random()>.3)dart();else{f.sip=1.9;f.wait=2.2}}   /* or it feeds: short stabs forward and back */
   if(f.sip>0)f.sip-=dt;
@@ -215,8 +293,21 @@ function draw(now){
   gl.uniform1f(U.uT,time);gl.uniform1f(U.uMix,mix);gl.uniform1f(U.uAsp,asp);gl.uniform1f(U.uPx,dpr*Math.max(1.5,H/500)*(!mobile&&B.sc.mode===1?1.35:1)*Math.sqrt(N/count));
   gl.uniform1f(U.uScroll,menu?0:scroll*.6);gl.uniform1f(U.uPtrF,still?0:ptr.f);gl.uniform2f(U.uPtr,ptr.x*asp*2,ptr.y*2);gl.uniform1f(U.uGain,f*(menu&&mobile?.5:1));
   gl.uniform1f(U.uBeat,fly.beat);gl.uniform1f(U.uBlur,still?.25:3.4);gl.uniform1f(U.uFan,fly.fan);gl.uniform4f(U.uSway,lim(fly.bx,.55),lim(fly.bz,.45),lim(fly.qx,.8),lim(fly.qz,.6));
+  var pm=window.__pantherMeadow;
+  if(B&&B.sc.mode===5&&pm&&pm.active){
+    var mx=pm.nx*2.6,mz=(pm.depthZ*2-1)*2.4;
+    catCol.wx+=(catCol.x-catCol.wx)*Math.min(1,dt*3.2);
+    catCol.wz+=(catCol.z-catCol.wz)*Math.min(1,dt*3.2);
+    catCol.x=mx;catCol.z=mz;catCol.r=0.88+pm.speed*0.18;catCol.w=Math.min(1.4,0.9+pm.speed*0.35);
+    catCol.ww=Math.min(1.2,0.55+pm.speed*0.5);
+  }else{
+    catCol.w*=Math.max(0,1-dt*4.5);
+    catCol.ww*=Math.max(0,1-dt*1.8);
+  }
+  if(U.uCat)gl.uniform4f(U.uCat,catCol.x,catCol.z,catCol.r,catCol.w);
+  if(U.uCatWake)gl.uniform4f(U.uCatWake,catCol.wx,catCol.wz,catCol.wr,catCol.ww);
   [['A',A],['B',B]].forEach(function(z){var s=z[1].sc,p=z[1].pl;
-    gl.uniform1i(U['uM'+z[0]],s.mode);gl.uniform1f(U['uDof'+z[0]],s.dof);gl.uniformMatrix3fv(U['uR'+z[0]],false,rot(p,s));var b=s.mode===1&&!still;gl.uniform3f(U['uO'+z[0]],p.x+(b?fly.x/(asp*2):0),p.y+(b?fly.y/2:0),p.s*(b?1+fly.z*.16:1));
+    gl.uniform1i(U['uM'+z[0]],s.mode);gl.uniform1f(U['uDof'+z[0]],s.dof);gl.uniformMatrix3fv(U['uR'+z[0]],false,rot(p,s));var b=s.mode===1&&!still;var ox=p.x+(b?fly.x/(asp*2):0),oy=p.y+(b?fly.y/2:0),os=p.s*(b?1+fly.z*.16:1);if(b&&bInt.active){ox=bInt.ox;oy=bInt.oy;os=p.s*bInt.scale;}gl.uniform3f(U['uO'+z[0]],ox,oy,os);
     gl.uniform3fv(U['uLo'+z[0]],s._lo||(s._lo=hex(s.lo)));gl.uniform3fv(U['uHi'+z[0]],s._hi||(s._hi=hex(s.hi)));gl.uniform3fv(U['uTip'+z[0]],s._tip||(s._tip=hex(s.tip)))});
   gl.drawArrays(gl.POINTS,0,count);
   if(!drawn){drawn=true;document.documentElement.classList.add('stage-on')}

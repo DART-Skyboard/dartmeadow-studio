@@ -115,14 +115,14 @@ def build_rest_skeleton(aspect):
         sr(f"tail{i}", tu, tv, 0.0)
 
     # Front-Near leg (z = +0.145 for muscular shoulder breadth)
-    sr("FNs", 0.69, 0.66, +0.145)
-    sr("FNu", 0.73, 0.40, +0.145)
+    sr("FNs", 0.70, 0.49, +0.145)
+    sr("FNu", 0.75, 0.34, +0.145)
     sr("FNf", 0.83, 0.12, +0.145)
     sr("FNp", 0.91, 0.04, +0.145)
 
     # Front-Far leg (z = -0.145)
-    sr("FFs", 0.58, 0.60, -0.145)
-    sr("FFu", 0.55, 0.37, -0.145)
+    sr("FFs", 0.57, 0.47, -0.145)
+    sr("FFu", 0.55, 0.32, -0.145)
     sr("FFf", 0.55, 0.13, -0.145)
     sr("FFp", 0.60, 0.05, -0.145)
 
@@ -166,11 +166,11 @@ def segment_regions(fg, W, H):
     reg[is_rn] = 7
     reg[is_rf] = 8
 
-    is_ff = fg & (u > 0.49) & (u < 0.635) & (v < 0.475)
+    is_ff = fg & (u > 0.49) & (u < 0.635) & (v < 0.46)
     reg[is_ff] = 6
 
     fn_left = 0.695 - (v - 0.41) * 0.32
-    fn_top = np.where(u < 0.77, 0.61 + (u - 0.67) * 0.4, 0.65 - (u - 0.77) * 1.6)
+    fn_top = np.where(u < 0.76, 0.48 + (u - 0.67) * 0.14, 0.50 - (u - 0.76) * 0.9)
     is_fn = fg & (u > fn_left) & (v < fn_top)
     reg[is_fn] = 5
 
@@ -520,15 +520,12 @@ def generate():
 
     w_p = (1.0 - t_join)[None, :] * (0.65 * w_raw_p + 0.35 * w_mid_p) + t_join[None, :] * w_wide_p
 
-    # Hard chest-wall stability guard: zero out front-leg bleed on central chest & ribcage particles
-    # so chest stays 100% anchored to chest/rib1..3 while only the outer shoulder socket glides with FNs/FFs!
-    is_central_chest = (rid == 1) & ((np.abs(z) < 0.135) | (v > 0.62) | (u > 0.75) | (u < 0.54))
+    # C1-continuous zero-seam chest & shoulder-socket guard:
+    # Torso (rid==1) stays 100% smoothly on SPINE_CHAIN with ZERO front-leg bleed and ZERO horizontal step cutoff,
+    # while front legs (rid==5/6) smoothly blend from chest (100% at socket v=0.49) down into FNs/FFs!
+    is_central_chest = (rid == 1)
     for fb in [B["FNs"], B["FNu"], B["FNf"], B["FNp"], B["FFs"], B["FFu"], B["FFf"], B["FFp"]]:
         w_p[fb, is_central_chest] = 0.0
-    # Lower front-arm bones (FNu..FNp, FFu..FFp) NEVER influence any torso particle (rid == 1)
-    is_torso_p = (rid == 1)
-    for fb in [B["FNu"], B["FNf"], B["FNp"], B["FFu"], B["FFf"], B["FFp"]]:
-        w_p[fb, is_torso_p] = 0.0
 
     top2 = np.argpartition(w_p, -2, axis=0)[-2:, :]
     w_a = w_p[top2[0], np.arange(n_main)]

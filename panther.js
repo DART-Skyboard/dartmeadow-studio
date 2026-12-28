@@ -204,7 +204,7 @@ gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
 gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
 
 /* Fetch binary cloud (v12: full 3D muscular breadth, 38-bone dense spine, seamless solid-shell & kink-free tail) */
-var binUrl='/forms/panther.bin?v=14';
+var binUrl='/forms/panther.bin?v=15';
 fetch(binUrl).then(function(r){if(!r.ok)throw new Error('panther.bin '+r.status);return r.arrayBuffer()}).then(function(buf){
   var dv=new DataView(buf);
   var magic=dv.getUint32(0,true);
@@ -236,11 +236,11 @@ fetch(binUrl).then(function(r){if(!r.ok)throw new Error('panther.bin '+r.status)
 
 /* ---------------- Real Big-Cat Audio Engine (preloaded real recordings via Web Audio + HTMLAudio fallback) ---------------- */
 var SOUND_FILES={
-  growl:['/sounds/panther_growl_1.mp3?v=14','/sounds/panther_growl_2.mp3?v=14'],
-  snarl:['/sounds/panther_snarl_1.mp3?v=14','/sounds/panther_snarl_2.mp3?v=14'],
-  rumble:['/sounds/panther_rumble.mp3?v=14']
+  growl:['/sounds/panther_growl_1.mp3?v=15','/sounds/panther_growl_2.mp3?v=15','/sounds/panther_growl_3.mp3?v=15'],
+  snarl:['/sounds/panther_growl_3.mp3?v=15','/sounds/panther_growl_1.mp3?v=15'],
+  rumble:['/sounds/panther_growl_2.mp3?v=15','/sounds/panther_growl_1.mp3?v=15']
 };
-var ALL_SOUND_URLS=SOUND_FILES.growl.concat(SOUND_FILES.snarl,SOUND_FILES.rumble);
+var ALL_SOUND_URLS=['/sounds/panther_growl_1.mp3?v=15','/sounds/panther_growl_2.mp3?v=15','/sounds/panther_growl_3.mp3?v=15'];
 var audioCtx=null;
 var rawAudio={};
 var decodedAudio={};
@@ -363,7 +363,7 @@ var shoulderLiftL=0,shoulderLiftR=0; /* alternating shoulder-blade glide while c
 
 /* ---------------- 35-Clip Mocap/Keyframe Library & Seamless Cross-Fade Blender ---------------- */
 var CLIP_LIB=null;
-fetch('/forms/panther_clips.json?v=14').then(function(r){if(!r.ok)throw new Error('clips '+r.status);return r.json()}).then(function(j){
+fetch('/forms/panther_clips.json?v=15').then(function(r){if(!r.ok)throw new Error('clips '+r.status);return r.json()}).then(function(j){
   CLIP_LIB=j&&j.clips?j.clips:null;
 }).catch(function(){});
 
@@ -622,6 +622,8 @@ function solveLegs(){
 }
 
 var time=0;
+var turnWave={active:false,u:0,sign:1,amp:1};
+var prevPx=0,prevPy=0;
 var manualPose=false;
 function applyPose(){
   for(var i=0;i<NB;i++)qid(i);
@@ -629,17 +631,25 @@ function applyPose(){
   var arch=pose.spineArch,curve=pose.spineCurve,sway=pose.walkSway;
   var br=Math.sin(time*1.5)*0.006;
 
-  /* Distribute pitch, arch, rear-up S-curve, lateral 3D curl & walking sway smoothly across all 9 spine+neck bones! */
-  qsetEuler(B.pelvis,  curve*0.08+sway*0.20,  pose.pitch-lie*0.05+sit*0.36+rear*0.52);
-  qsetEuler(B.lumbar1, curve*0.14+sway*0.32,  lie*0.02-sit*0.05+rear*0.14+arch*0.24+br);
-  qsetEuler(B.lumbar2, curve*0.16+sway*0.36,  lie*0.02-sit*0.05+rear*0.14+arch*0.26);
-  qsetEuler(B.rib1,    curve*0.16+sway*0.28,  lie*0.02-sit*0.04+rear*0.10+arch*0.22);
-  qsetEuler(B.rib2,    curve*0.16+sway*0.14,  lie*0.02-sit*0.04+rear*0.08+arch*0.18);
-  qsetEuler(B.rib3,    curve*0.15-sway*0.14,  lie*0.03-sit*0.04+rear*0.06+arch*0.10);
-  qsetEuler(B.chest,   curve*0.14-sway*0.28,  lie*0.05-sit*0.05+rear*0.04-arch*0.16);
-  qsetEuler(B.neck1,   curve*0.13-sway*0.18,  pose.headPitch*0.24+lie*0.06-sit*0.06-rear*0.14-arch*0.10);
-  qsetEuler(B.neck2,   curve*0.13-sway*0.10,  pose.headPitch*0.28+lie*0.05-sit*0.05-rear*0.14);
-  qsetEuler(B.head,    pose.headYaw+curve*0.14, pose.headPitch*0.55-rear*0.12);
+  /* Sequential skeletal wave helper for true C/U-curve feline turnarounds (head leads, spine coils front-to-back, pelvis follows!) */
+  var tw=turnWave;
+  function twBone(lag,w){
+    if(!tw.active)return 0;
+    var bu=clamp((tw.u-lag)/0.56,0,1);
+    return Math.sin(bu*Math.PI)*tw.sign*tw.amp*w;
+  }
+
+  /* Distribute pitch, arch, rear-up S-curve, sequential skeletal turn wave & walking sway smoothly across all 9 spine+neck bones! */
+  qsetEuler(B.pelvis,  curve*0.08+sway*0.20+twBone(0.42,0.22),  pose.pitch-lie*0.05+sit*0.36+rear*0.52);
+  qsetEuler(B.lumbar1, curve*0.14+sway*0.32+twBone(0.36,0.34),  lie*0.02-sit*0.05+rear*0.14+arch*0.24+br);
+  qsetEuler(B.lumbar2, curve*0.16+sway*0.36+twBone(0.30,0.38),  lie*0.02-sit*0.05+rear*0.14+arch*0.26);
+  qsetEuler(B.rib1,    curve*0.16+sway*0.28+twBone(0.24,0.38),  lie*0.02-sit*0.04+rear*0.10+arch*0.22);
+  qsetEuler(B.rib2,    curve*0.16+sway*0.14+twBone(0.19,0.36),  lie*0.02-sit*0.04+rear*0.08+arch*0.18);
+  qsetEuler(B.rib3,    curve*0.15-sway*0.14+twBone(0.14,0.34),  lie*0.03-sit*0.04+rear*0.06+arch*0.10);
+  qsetEuler(B.chest,   curve*0.14-sway*0.28+twBone(0.10,0.32),  lie*0.05-sit*0.05+rear*0.04-arch*0.16);
+  qsetEuler(B.neck1,   curve*0.13-sway*0.18+twBone(0.06,0.34),  pose.headPitch*0.24+lie*0.06-sit*0.06-rear*0.14-arch*0.10);
+  qsetEuler(B.neck2,   curve*0.13-sway*0.10+twBone(0.03,0.36),  pose.headPitch*0.28+lie*0.05-sit*0.05-rear*0.14);
+  qsetEuler(B.head,    pose.headYaw+curve*0.14+twBone(0.00,0.44), pose.headPitch*0.55-rear*0.12);
   qsetEuler(B.jaw,     0, -pose.jaw*0.50);
   qsetEuler(B.earN,    0, -pose.ear*0.45+Math.sin(time*2.3)*0.03);
   qsetEuler(B.earF,    0, -pose.ear*0.45+Math.sin(time*2.1+1)*0.03);
@@ -1198,7 +1208,7 @@ function startTransition(to,forceKind){
   enter('transition');
 }
 
-var PERCH_ACTIONS=['prowl','sit','lie','swivel360','curve','stretch','hind_reach','sniff'];
+var PERCH_ACTIONS=['prowl','sit','lie','stalk_turn','curve','stretch','hind_reach','sniff'];
 function pickPerchAction(forced){
   var chosen=forced;
   if(!chosen){
@@ -1227,9 +1237,9 @@ function pickPerchAction(forced){
     actionDur=2.8+Math.random()*1.6;
   }else if(action==='lie'){
     actionDur=3.4+Math.random()*1.8;
-  }else if(action==='swivel360'){
-    swivelDir=Math.random()<0.5?1:-1;
-    actionDur=2.5;
+  }else if(action==='stalk_turn'){
+    startTurnAround(-headingDir,'perch');
+    return;
   }else if(action==='curve'){
     curveDir=Math.random()<0.5?1:-1;
     actionDur=2.6;
@@ -1268,6 +1278,7 @@ function updateBehavior(dt){
   placeScale();
   stateT+=dt;
   allowLowFeet=false;
+  if(state!=='turn'&&state!=='react')turnWave.active=false;
 
   /* ---------- CLIP SEQUENCE PLAYBACK (mocap micro-transitions / direct control) ---------- */
   if(state==='clip'){
@@ -1328,7 +1339,7 @@ function updateBehavior(dt){
       pose.headYaw=-Math.sin(mu*Math.PI)*0.48;
       setFeetPivot(meadow.t,false);
       py=ground;
-      if(mu>=1){meadow.phase='sprint_back';meadow.t=0;meadow.dur=2.2;pose.spineCurve=0;pose.headYaw=0;}
+      if(mu>=1){meadow.phase='sprint_back';meadow.t=0;meadow.dur=1.45;pose.spineCurve=0;pose.headYaw=0;}
       return;
     }
     if(meadow.phase==='sprint_back'){
@@ -1339,7 +1350,7 @@ function updateBehavior(dt){
       py=lerp(H*0.58,H*0.80,bu);
       ground=py;
       pose.yaw=-Math.PI*0.5+Math.sin(meadow.t*2.4)*0.10;
-      gait(dt,true,1.55);
+      gait(dt,true,1.90);
       if(mu>=1){
         depthZ=0;
         headingDir=1;
@@ -1353,30 +1364,46 @@ function updateBehavior(dt){
     }
   }
 
-  /* ---------- 3D CURL-AND-STEP TURNAROUND ---------- */
+  /* ---------- TRUE 3-PHASE SKELETON-DRIVEN C/U-CURVE TURNAROUND ---------- */
   if(state==='turn'){
     setTailMood('play');
     turn.t+=dt;
     var u=clamp(turn.t/Math.max(0.1,turn.dur),0,1);
-    /* Head leads first, spine curls into full 3D C-curve through mid-turn, then straightens smoothly back out */
-    var yawU=smoothstep(clamp((u-0.08)/0.84,0,1));
+    /* Phase 1 (0..0.35): head/neck lead 50-80 deg while pelvis stays planted & front paws cross-step.
+       Phase 2 (0.18..0.72): 9 spine bones sequentially coil front-to-back via turnWave into tight C/U-curve.
+       Phase 3 (0.36..0.94): pelvis & hind paws pivot-step around into new heading as front spine uncoils! */
+    var yawU=smoothstep(clamp((u-0.36)/0.58,0,1));
     var curlEnv=Math.sin(u*Math.PI);
-    var headLead=Math.sin(clamp(u*1.35,0,1)*Math.PI);
-    var amp=turn.tight?1.18:0.96;
+    var amp=turn.tight?1.24:1.06;
+
+    turnWave.active=true;
+    turnWave.u=u;
+    turnWave.sign=turn.turnSign;
+    turnWave.amp=amp;
 
     pose.lie*=0.82;pose.sit*=0.82;pose.rear*=0.82;
     pose.walkSway*=0.82;
-    pose.rootY+=(0.76-pose.rootY)*Math.min(1,dt*8);
-    pose.pitch+=(0.04*curlEnv-pose.pitch)*Math.min(1,dt*8);
+    pose.rootY+=(0.75-0.03*curlEnv-pose.rootY)*Math.min(1,dt*9);
+    pose.pitch+=(0.05*curlEnv-pose.pitch)*Math.min(1,dt*8);
     pose.spineArch*=0.85;
     pose.yaw=lerp(turn.fromYaw,turn.toYaw,yawU);
-    pose.spineCurve=turn.turnSign*0.86*amp*curlEnv;
-    pose.headYaw=turn.turnSign*0.48*headLead;
+    pose.spineCurve=0;
+    pose.headYaw=0;
     pose.headPitch=-0.06*curlEnv;
-    setFeetPivot(turn.t,turn.tight);
+
+    /* Staggered paw choreography: front paws cross-step early, hind paws pivot-step around behind */
+    var fp=clamp(u/0.55,0,1),hp=clamp((u-0.32)/0.62,0,1);
+    var fl=Math.sin(fp*Math.PI*2)*0.18,hl=Math.sin(hp*Math.PI*2)*0.15;
+    lerpFeet([
+      [0.74-Math.sin(fp*Math.PI)*0.22, 0.04],
+      [0.34+Math.sin(fp*Math.PI)*0.20, 0.05],
+      [-0.90+Math.sin(hp*Math.PI)*0.18, 0.05],
+      [-0.64-Math.sin(hp*Math.PI)*0.16, 0.05]
+    ],0.28,[Math.max(0,fl),Math.max(0,-fl),Math.max(0,hl),Math.max(0,-hl)]);
 
     if(u>=1){
       turn.active=false;
+      turnWave.active=false;
       headingDir=turn.targetDir;
       pose.yaw=headingYaw(headingDir);
       pose.spineCurve=0;
@@ -1443,15 +1470,42 @@ function updateBehavior(dt){
       setFeetStretch();
       if(k>2.25){enter(introStep<6?'intro':'perch');if(state==='perch')pickPerchAction('sit');}
     }else{
-      var sw=smoothstep(k/1.85);
+      var ru=clamp(k/1.45,0,1);
       pose.lie*=0.8;pose.sit*=0.8;pose.rear*=0.8;
-      pose.rootY+=(0.77-pose.rootY)*Math.min(1,dt*8);
-      pose.yaw=headingYaw(headingDir)+sw*Math.PI*2*(toward>=0?1:-1);
-      pose.headYaw=Math.sin(sw*Math.PI)*0.42*toward;
-      pose.spineCurve=Math.sin(sw*Math.PI)*0.45*toward;
-      pose.ear=-0.16;
-      setFeetPivot(k,false);
-      if(k>1.9){pose.yaw=headingYaw(headingDir);enter(introStep<6?'intro':'perch');if(state==='perch')pickPerchAction('sniff');}
+      pose.rootY+=(0.74-pose.rootY)*Math.min(1,dt*8);
+      turnWave.active=true;turnWave.u=ru;turnWave.sign=(toward>=0?1:-1);turnWave.amp=0.85;
+      pose.headYaw=Math.sin(ru*Math.PI)*0.48*toward;
+      pose.ear=-0.18;
+      setFeetPivot(k,true);
+      if(k>1.5){turnWave.active=false;enter(introStep<6?'intro':'perch');if(state==='perch')pickPerchAction('sniff');}
+    }
+    py=ground;
+    return;
+  }
+
+  /* ---------- HUMMINGBIRD <-> PANTHER INTERACTION ---------- */
+  var si=window.__studioInteract;
+  if(si&&si.bird&&si.bird.active&&(si.bird.phase==='stare'||si.bird.phase==='dart_around')&&state==='perch'){
+    setTailMood('play');
+    var bdx=si.bird.screenX-px;
+    var side=(bdx>=0?1:-1)*headingDir;
+    pose.lie*=0.88;pose.rear*=0.85;pose.walkSway*=0.85;
+    if(si.bird.phase==='stare'){
+      /* Curious sniff & face-to-face stare-down */
+      pose.headYaw+=(clamp(side*0.18, -0.4, 0.4)+Math.sin(time*5.2)*0.05-pose.headYaw)*Math.min(1,dt*8);
+      pose.headPitch+=(0.14+Math.sin(time*7.4)*0.04-pose.headPitch)*Math.min(1,dt*8);
+      pose.spineCurve+=(side*0.12-pose.spineCurve)*Math.min(1,dt*6);
+      pose.ear+=(-0.20-pose.ear)*Math.min(1,dt*8);
+      setFeetStand(0.14);
+    }else{
+      /* Snappy hummingbird dart around head/tail -> panther whips head & curls spine to track! */
+      var trackDir=bdx>=0?1:-1;
+      var relSign=trackDir*headingDir;
+      pose.headYaw+=(clamp(-relSign*0.72,-0.85,0.85)-pose.headYaw)*Math.min(1,dt*12);
+      pose.spineCurve+=(clamp(-relSign*0.82,-0.95,0.95)-pose.spineCurve)*Math.min(1,dt*10);
+      pose.headPitch+=(0.20-pose.headPitch)*Math.min(1,dt*10);
+      pose.ear+=(-0.24-pose.ear)*Math.min(1,dt*10);
+      setFeetPivot(time,true);
     }
     py=ground;
     return;
@@ -1728,16 +1782,10 @@ function updateBehavior(dt){
     pose.headPitch=Math.sin(stateT*1.15)*0.09*lk;
     pose.yaw+=wrapAng(headingYaw(headingDir)-pose.yaw)*Math.min(1,dt*5);
     if(lk>0.2)setFeetLie(lk);else setFeetStand(0.20);
-  }else if(action==='swivel360'){
-    setTailMood('play');
-    var sw=smoothstep(stateT/actionDur);
-    pose.lie*=0.85;pose.sit*=0.85;pose.rear*=0.85;pose.walkSway*=0.85;
-    pose.rootY+=(0.77-pose.rootY)*Math.min(1,dt*6);
-    pose.pitch*=0.85;
-    pose.yaw=headingYaw(headingDir)+sw*Math.PI*2*swivelDir;
-    pose.headYaw=Math.sin(sw*Math.PI)*0.42*swivelDir;
-    pose.spineCurve=Math.sin(sw*Math.PI)*0.56*swivelDir;
-    setFeetPivot(stateT,false);
+  }else if(action==='stalk_turn'){
+    setTailMood('stalk');
+    startTurnAround(-headingDir,'perch');
+    return;
   }else if(action==='curve'){
     setTailMood('play');
     var cu=stateT/actionDur;
@@ -1901,6 +1949,20 @@ function frame(now){
     px=Math.max(-scale*2.2,Math.min(W+scale*1.5,px));
   }
   applyPose();
+  /* Publish live 3D coordinates for Meadow 16-segment grass collision & Hummingbird interaction */
+  var effScalePub=scale/(1+depthZ*1.15);
+  var cyP=Math.cos(pose.yaw),syP=Math.sin(pose.yaw);
+  var hxL=wp[B.head*3]+0.28,hyL=wp[B.head*3+1]+0.02,hzL=wp[B.head*3+2];
+  var noseX=px+(hxL*cyP+hzL*syP)*effScalePub;
+  var noseY=py-hyL*effScalePub;
+  var rxL=wp[B.pelvis*3]-0.24,ryL=wp[B.pelvis*3+1]+0.06,rzL=wp[B.pelvis*3+2];
+  var rumpX=px+(rxL*cyP+rzL*syP)*effScalePub;
+  var rumpY=py-ryL*effScalePub;
+  window.__studioInteract=window.__studioInteract||{};
+  window.__studioInteract.panther={noseX:noseX,noseY:noseY,rumpX:rumpX,rumpY:rumpY,headingDir:headingDir,px:px,py:py,scale:effScalePub};
+  var spd=Math.hypot(px-prevPx,py-prevPy)/Math.max(0.008,dt)/Math.max(80,scale);
+  prevPx=px;prevPy=py;
+  window.__pantherMeadow={active:state==='meadow',nx:(px/Math.max(1,W))*2-1,depthZ:depthZ,speed:clamp(spd,0,2.5),px:px,py:py};
   gl.clearColor(0,0,0,0);gl.clearDepth(1.0);
   gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   gl.useProgram(prog);gl.bindVertexArray(vao);
@@ -1967,6 +2029,11 @@ var api={
       pickPerchAction(name);return action;
     }
     return triggerRandomReaction();
+  },
+  playBirdInteract:function(){
+    introStep=6;
+    if(state!=='perch'){enter('perch');action='sit';stateT=0;actionDur=8;}
+    return !!(window.__startBirdInteract&&window.__startBirdInteract());
   },
   triggerTurnAround:function(dir){
     introStep=6;
