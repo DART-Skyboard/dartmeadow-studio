@@ -22,7 +22,7 @@ Binary format:
 import os, struct, math
 import numpy as np
 from PIL import Image, ImageDraw
-from scipy.ndimage import distance_transform_edt, gaussian_filter, label
+from scipy.ndimage import distance_transform_edt, gaussian_filter, label, binary_closing
 
 SRC_PNG = "/home/box/agent-data/agents/5c66a4f3-22f0-4d2e-bcf2-427852431fd7/attachments/828a1b3c3e0b71c70b98c4b22c49b28930e7b79ed857adb6d276a0f88193f3d2.png"
 OUT_BIN = "/workspace/dartmeadow-studio/forms/panther.bin"
@@ -312,7 +312,7 @@ def generate():
                 vv = v[ml]
                 # Smoothly taper z_off slightly inward at top hip/shoulder join for seamless 3/4 blend
                 top_blend = np.clip((vv - 0.46) / 0.20, 0.0, 1.0)
-                zc[ml] = z_off * (1.0 - 0.28 * top_blend)
+                zc[ml] = z_off * (1.0 - 0.55 * top_blend)
                 lw = w_bot + (w_top - w_bot) * np.clip(vv / 0.62, 0, 1)
                 # Slightly wider cushioned feline paw at bottom
                 lw = np.where(vv < 0.09, lw * 1.25, lw)
@@ -387,19 +387,101 @@ def generate():
     col[N_SURF:] *= 0.62  # rich deep volumetric interior
     sz[N_SURF:] = 0.50 + 0.25 * rng.rand(N_VOL)
 
-    # ---- Bone Skinning Weights for main points ----
+    # ---- Seamless Solid-Shell Bone Skinning Weight Transfer ----
+    # Treat the panther as ONE continuous solid shell (closing graphic cutouts like the
+    # dark shoulder slash and ribcage grooves) to compute smooth multi-bone weights across
+    # shoulders (chest <-> FNs/FFs), hips (pelvis/lumbar <-> RNh/RFh), neck, spine, and tail
+    # root, then transfer those smooth weights onto the 120,000 volumetric particles so limbs
+    # never split or break away from the torso during animation.
     b0 = np.zeros(n_main, dtype=np.uint8)
     b1 = np.zeros(n_main, dtype=np.uint8)
     bw = np.ones(n_main, dtype=np.float32)
     xy = np.stack([x, y], axis=1)
 
-    # Region 1: torso / neck / head spine chain
-    m1 = rid == 1
-    if m1.any():
-        c1 = [B["pelvis"], B["lumbar"], B["rib"], B["chest"], B["neck"], B["head"]]
-        b0[m1], b1[m1], bw[m1] = seg_weight_chain(xy[m1], c1, rest)
+    # Step 1: Close graphic cutouts into one continuous solid shell
+    shell_mask = binary_closing(fg, iterations=18) | fg
+    shell_f = shell_mask.astype(np.float32)
 
-    # Region 2: jaw (blend slightly with head near jaw hinge)
+    # Step 2: Populate raw 34-bone weight tensor on foreground pixels
+    W_raw = np.zeros((NB, H, W), dtype=np.float32)
+    fg_ys, fg_xs = np.where(fg)
+    fg_u = fg_xs / float(W - 1)
+    fg_v = 1.0 - fg_ys / float(H - 1)
+    fg_x, fg_y = uv_to_xy(fg_u, fg_v, aspect)
+    fg_xy = np.stack([fg_x, fg_y], axis=1)
+    fg_rid = reg[fg_ys, fg_xs]
+
+    def assign_chain(mask_1d, chain):
+        if not mask_1d.any():
+            return
+        cb0, cb1, cw = seg_weight_chain(fg_xy[mask_1d], chain, rest)
+        ys_m = fg_ys[mask_1d]
+        xs_m = fg_xs[mask_1d]
+        W_raw[cb0, ys_m, xs_m] += cw
+        W_raw[cb1, ys_m, xs_m] += (1.0 - cw)
+
+    assign_chain(fg_rid == 1, [B["pelvis"], B["lumbar"], B["rib"], B["chest"], B["neck"], B["head"]])
+    assign_chain(fg_rid == 4, [B["pelvis"], B["tail0"], B["tail1"], B["tail2"], B["tail3"], B["tail4"], B["tail5"], B["tail6"]])
+    assign_chain(fg_rid == 5, [B["chest"], B["FNs"], B["FNu"], B["FNf"], B["FNp"]])
+    assign_chain(fg_rid == 6, [B["rib"], B["FFs"], B["FFu"], B["FFf"], B["FFp"]])
+    assign_chain(fg_rid == 7, [B["pelvis"], B["RNh"], B["RNt"], B["RNs"], B["RNk"], B["RNp"]])
+    assign_chain(fg_rid == 8, [B["pelvis"], B["RFh"], B["RFt"], B["RFs"], B["RFk"], B["RFp"]])
+
+    # Jaw & ears keep crisp hinge weights on raw grid
+    m_jaw_fg = fg_rid == 2
+    if m_jaw_fg.any():
+        W_raw[B["head"], fg_ys[m_jaw_fg], fg_xs[m_jaw_fg]] = 1.0
+    m_ear_fg = fg_rid == 3
+    if m_ear_fg.any():
+        W_raw[B["head"], fg_ys[m_ear_fg], fg_xs[m_ear_fg]] = 1.0
+
+    # Fill closed cutout gaps inside shell_mask via nearest foreground pixel so the shell has zero holes
+    gap = shell_mask & (~fg)
+    if gap.any():
+        _, (ny_idx, nx_idx) = distance_transform_edt(~fg, return_indices=True)
+        gy, gx = np.where(gap)
+        W_raw[:, gy, gx] = W_raw[:, ny_idx[gy, gx], nx_idx[gy, gx]]
+
+    # Step 3: Diffuse weights continuously across the solid shell (normalized by shell density)
+    shell_blur_wide = gaussian_filter(shell_f, sigma=22.0) + 1e-6
+    shell_blur_mid  = gaussian_filter(shell_f, sigma=9.0) + 1e-6
+    W_wide = np.zeros_like(W_raw)
+    W_mid  = np.zeros_like(W_raw)
+    for bi in range(NB):
+        if W_raw[bi].max() > 0:
+            W_wide[bi] = gaussian_filter(W_raw[bi] * shell_f, sigma=22.0) / shell_blur_wide
+            W_mid[bi]  = gaussian_filter(W_raw[bi] * shell_f, sigma=9.0) / shell_blur_mid
+
+    # Blend seamlessly: wide smooth diffusion across shoulder/hip/torso/upper-limb joins (v >= 0.34),
+    # mid smoothing along spine & mid-limbs, crisp separation on lower legs/paws (v < 0.32) and tail tip
+    # so FN/FF and RN/RF never glue together at the knees/paws while staying 100% seamless at shoulders & hips!
+    t_join = np.clip((v - 0.30) / 0.16, 0.0, 1.0)
+    t_join = t_join * t_join * (3.0 - 2.0 * t_join)  # smoothstep 0..1
+
+    # Tail tip (u < 0.21) keeps mid/raw weights so curled tail doesn't pull on rear thigh
+    is_tail_tip = (rid == 4) & (u < 0.21)
+    t_join = np.where(is_tail_tip, 0.0, t_join)
+
+    # Sample weight vectors for all main particles
+    w_raw_p  = W_raw[:, pyi, pxi]    # (NB, n_main)
+    w_mid_p  = W_mid[:, pyi, pxi]
+    w_wide_p = W_wide[:, pyi, pxi]
+
+    # Blend: lower limbs use raw+mid; upper limbs/shoulders/hips/torso use wide seamless shell weights!
+    w_p = (1.0 - t_join)[None, :] * (0.65 * w_raw_p + 0.35 * w_mid_p) + t_join[None, :] * w_wide_p
+
+    # Extract top-2 bone weights per particle for 2-bone GPU LBS
+    top2 = np.argpartition(w_p, -2, axis=0)[-2:, :]  # (2, n_main)
+    w_a = w_p[top2[0], np.arange(n_main)]
+    w_b = w_p[top2[1], np.arange(n_main)]
+    swap = w_b > w_a
+    b0 = np.where(swap, top2[1], top2[0]).astype(np.uint8)
+    b1 = np.where(swap, top2[0], top2[1]).astype(np.uint8)
+    w0_val = np.where(swap, w_b, w_a)
+    w1_val = np.where(swap, w_a, w_b)
+    bw = np.clip(w0_val / (w0_val + w1_val + 1e-6), 0.0, 1.0).astype(np.float32)
+
+    # Region 2: jaw (crisp hinge with head so open-jaw growl stays razor sharp)
     m2 = rid == 2
     if m2.any():
         jx, jy = rest[B["jaw"], 0], rest[B["jaw"], 1]
@@ -408,43 +490,13 @@ def generate():
         b1[m2] = B["head"]
         bw[m2] = np.clip((d_hinge - 0.01) / 0.06, 0.2, 1.0)
 
-    # Region 3: twin ears
+    # Region 3: twin ears (crisp near/far ear bones)
     m3 = rid == 3
     if m3.any():
         ear_b = np.where(z[m3] >= 0, B["earN"], B["earF"]).astype(np.uint8)
         b0[m3] = ear_b
         b1[m3] = B["head"]
         bw[m3] = np.clip((v[m3] - 0.925) / 0.04, 0.3, 1.0)
-
-    # Region 4: tail (7-joint chain starting from pelvis -> tail0..tail6)
-    m4 = rid == 4
-    if m4.any():
-        ct = [B["pelvis"], B["tail0"], B["tail1"], B["tail2"], B["tail3"], B["tail4"], B["tail5"], B["tail6"]]
-        b0[m4], b1[m4], bw[m4] = seg_weight_chain(xy[m4], ct, rest)
-
-    # Region 5: Front-Near leg (blend top smoothly into chest!)
-    m5 = rid == 5
-    if m5.any():
-        c5 = [B["chest"], B["FNs"], B["FNu"], B["FNf"], B["FNp"]]
-        b0[m5], b1[m5], bw[m5] = seg_weight_chain(xy[m5], c5, rest)
-
-    # Region 6: Front-Far leg (blend top smoothly into rib/chest!)
-    m6 = rid == 6
-    if m6.any():
-        c6 = [B["rib"], B["FFs"], B["FFu"], B["FFf"], B["FFp"]]
-        b0[m6], b1[m6], bw[m6] = seg_weight_chain(xy[m6], c6, rest)
-
-    # Region 7: Rear-Near leg (blend top smoothly into pelvis!)
-    m7 = rid == 7
-    if m7.any():
-        c7 = [B["pelvis"], B["RNh"], B["RNt"], B["RNs"], B["RNk"], B["RNp"]]
-        b0[m7], b1[m7], bw[m7] = seg_weight_chain(xy[m7], c7, rest)
-
-    # Region 8: Rear-Far leg (blend top smoothly into pelvis!)
-    m8 = rid == 8
-    if m8.any():
-        c8 = [B["pelvis"], B["RFh"], B["RFt"], B["RFs"], B["RFk"], B["RFp"]]
-        b0[m8], b1[m8], bw[m8] = seg_weight_chain(xy[m8], c8, rest)
 
     # ---- Hero Detail Particles (4,000 crisp points: canines, slit eyes, toe tips, ear rims) ----
     hx, hy, hz_h = [], [], []
@@ -597,3 +649,8 @@ def generate():
         f.write(struct.pack("<IIfI", 0x504E5448, N, SCALE_P, 0))
         f.write(rest.astype("<f4").tobytes())
         f.write(arr.tobytes())
+
+    print(f"Wrote {OUT_BIN}: {N} particles ({os.path.getsize(OUT_BIN)} bytes)")
+
+if __name__ == "__main__":
+    generate()
