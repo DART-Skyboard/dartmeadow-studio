@@ -1,4 +1,4 @@
-/* DART Meadow Studio: the Blue Panther (v13 — full-breadth 3D muscular cloud,
+/* DART Meadow Studio: the Blue Panther (v14 — full-breadth 3D muscular cloud,
    38-bone dense spine/ribcage rig, strict one-way anatomical quadruped leg IK,
    true 3D curl-and-step turnarounds with zero mirror flipping, expressive 3D
    mood-driven tail motion, and Web Audio big-cat vocals).
@@ -204,7 +204,7 @@ gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
 gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
 
 /* Fetch binary cloud (v12: full 3D muscular breadth, 38-bone dense spine, seamless solid-shell & kink-free tail) */
-var binUrl='/forms/panther.bin?v=12';
+var binUrl='/forms/panther.bin?v=14';
 fetch(binUrl).then(function(r){if(!r.ok)throw new Error('panther.bin '+r.status);return r.arrayBuffer()}).then(function(buf){
   var dv=new DataView(buf);
   var magic=dv.getUint32(0,true);
@@ -236,9 +236,9 @@ fetch(binUrl).then(function(r){if(!r.ok)throw new Error('panther.bin '+r.status)
 
 /* ---------------- Real Big-Cat Audio Engine (preloaded real recordings via Web Audio + HTMLAudio fallback) ---------------- */
 var SOUND_FILES={
-  growl:['/sounds/panther_growl_1.mp3?v=13','/sounds/panther_growl_2.mp3?v=13'],
-  snarl:['/sounds/panther_snarl_1.mp3?v=13','/sounds/panther_snarl_2.mp3?v=13'],
-  rumble:['/sounds/panther_rumble.mp3?v=13']
+  growl:['/sounds/panther_growl_1.mp3?v=14','/sounds/panther_growl_2.mp3?v=14'],
+  snarl:['/sounds/panther_snarl_1.mp3?v=14','/sounds/panther_snarl_2.mp3?v=14'],
+  rumble:['/sounds/panther_rumble.mp3?v=14']
 };
 var ALL_SOUND_URLS=SOUND_FILES.growl.concat(SOUND_FILES.snarl,SOUND_FILES.rumble);
 var audioCtx=null;
@@ -358,6 +358,113 @@ var feet=[
   {x:-0.66,y:0.05,lift:0}
 ];
 var allowLowFeet=false;
+var depthZ=0; /* 0 = foreground UI plane, 0.85 = deep background 3D Meadow */
+var shoulderLiftL=0,shoulderLiftR=0; /* alternating shoulder-blade glide while chest stays rock-solid */
+
+/* ---------------- 35-Clip Mocap/Keyframe Library & Seamless Cross-Fade Blender ---------------- */
+var CLIP_LIB=null;
+fetch('/forms/panther_clips.json?v=14').then(function(r){if(!r.ok)throw new Error('clips '+r.status);return r.json()}).then(function(j){
+  CLIP_LIB=j&&j.clips?j.clips:null;
+}).catch(function(){});
+
+var clipPlayer={
+  active:false,
+  name:null,t:0,dur:1,loop:false,
+  prevName:null,prevT:0,fadeT:0,fadeDur:0.20,
+  queue:[],onDone:null
+};
+
+function sampleClip(name,tSec){
+  if(!CLIP_LIB||!CLIP_LIB[name])return null;
+  var c=CLIP_LIB[name];
+  var keys=c.keys;
+  if(!keys||!keys.length)return null;
+  var dur=Math.max(0.05,c.dur||1);
+  var u=c.loop?((tSec/dur)%1):clamp(tSec/dur,0,1);
+  if(u<0)u+=1;
+  var k0=keys[0],k1=keys[keys.length-1];
+  for(var i=0;i<keys.length-1;i++){
+    if(u>=keys[i].t&&u<=keys[i+1].t){k0=keys[i];k1=keys[i+1];break;}
+  }
+  var span=Math.max(1e-4,k1.t-k0.t);
+  var f=smoothstep((u-k0.t)/span);
+  var ft=[];
+  for(var L=0;L<4;L++){
+    ft.push([
+      lerp(k0.ft[L][0],k1.ft[L][0],f),
+      lerp(k0.ft[L][1],k1.ft[L][1],f),
+      lerp(k0.ft[L][2],k1.ft[L][2],f)
+    ]);
+  }
+  return {
+    rY:lerp(k0.rY,k1.rY,f),pi:lerp(k0.pi,k1.pi,f),ar:lerp(k0.ar,k1.ar,f),cu:lerp(k0.cu,k1.cu,f),
+    hy:lerp(k0.hy,k1.hy,f),hp:lerp(k0.hp,k1.hp,f),jw:lerp(k0.jw,k1.jw,f),ea:lerp(k0.ea,k1.ea,f),
+    sL:lerp(k0.sL,k1.sL,f),sR:lerp(k0.sR,k1.sR,f),ft:ft,tail:c.tail||'idle',low:!!c.low
+  };
+}
+
+function blendSamples(a,b,f){
+  if(!a)return b;if(!b)return a;
+  var ft=[];
+  for(var L=0;L<4;L++){
+    ft.push([lerp(a.ft[L][0],b.ft[L][0],f),lerp(a.ft[L][1],b.ft[L][1],f),lerp(a.ft[L][2],b.ft[L][2],f)]);
+  }
+  return {
+    rY:lerp(a.rY,b.rY,f),pi:lerp(a.pi,b.pi,f),ar:lerp(a.ar,b.ar,f),cu:lerp(a.cu,b.cu,f),
+    hy:lerp(a.hy,b.hy,f),hp:lerp(a.hp,b.hp,f),jw:lerp(a.jw,b.jw,f),ea:lerp(a.ea,b.ea,f),
+    sL:lerp(a.sL,b.sL,f),sR:lerp(a.sR,b.sR,f),ft:ft,tail:b.tail,low:a.low||b.low
+  };
+}
+
+function startClip(name,fadeDur){
+  if(!CLIP_LIB||!CLIP_LIB[name])return false;
+  var c=CLIP_LIB[name];
+  clipPlayer.prevName=clipPlayer.active?clipPlayer.name:null;
+  clipPlayer.prevT=clipPlayer.t;
+  clipPlayer.name=name;
+  clipPlayer.t=0;
+  clipPlayer.dur=c.dur||1;
+  clipPlayer.loop=!!c.loop;
+  clipPlayer.fadeT=0;
+  clipPlayer.fadeDur=fadeDur===undefined?0.20:fadeDur;
+  clipPlayer.active=true;
+  return true;
+}
+
+function stepClipPlayer(dt){
+  if(!clipPlayer.active||!CLIP_LIB||!CLIP_LIB[clipPlayer.name])return false;
+  clipPlayer.t+=dt;
+  clipPlayer.fadeT+=dt;
+  var cur=sampleClip(clipPlayer.name,clipPlayer.t);
+  var out=cur;
+  if(clipPlayer.prevName&&clipPlayer.fadeT<clipPlayer.fadeDur){
+    var prev=sampleClip(clipPlayer.prevName,clipPlayer.prevT+clipPlayer.fadeT);
+    out=blendSamples(prev,cur,smoothstep(clipPlayer.fadeT/Math.max(0.01,clipPlayer.fadeDur)));
+  }else{
+    clipPlayer.prevName=null;
+  }
+  if(out){
+    pose.rootY=out.rY;pose.pitch=out.pi;pose.spineArch=out.ar;pose.spineCurve=out.cu;
+    pose.headYaw=out.hy;pose.headPitch=out.hp;pose.jaw=out.jw;pose.ear=out.ea;
+    pose.lie=0;pose.sit=0;pose.rear=0;
+    shoulderLiftL=out.sL;shoulderLiftR=out.sR;
+    setTailMood(out.tail);
+    allowLowFeet=out.low;
+    for(var L=0;L<4;L++){
+      feet[L].x=out.ft[L][0];feet[L].y=out.ft[L][1];feet[L].lift=out.ft[L][2];
+    }
+  }
+  if(!clipPlayer.loop&&clipPlayer.t>=clipPlayer.dur){
+    if(clipPlayer.queue.length){
+      var nextName=clipPlayer.queue.shift();
+      startClip(nextName,0.16);
+    }else{
+      clipPlayer.active=false;
+      if(clipPlayer.onDone){var cb=clipPlayer.onDone;clipPlayer.onDone=null;cb();}
+    }
+  }
+  return true;
+}
 
 /* Expressive 3D mood-driven & randomized FK tail controller */
 var tailMood='idle'; /* 'stalk' | 'play' | 'alert' | 'idle' */
@@ -546,8 +653,13 @@ function applyPose(){
   var breathe=Math.sin(time*1.5)*0.006*(1-lie)*(1-rear*0.7);
   var rootY=pose.rootY+breathe;
   fk(rootX,rootY,0);
+  /* Alternating shoulder-blade glide: shift FNs/FFs vertically by shoulderLiftL/R while central chest stays rock-solid! */
+  wp[B.FNs*3+1]+=shoulderLiftL;
+  wp[B.FFs*3+1]+=shoulderLiftR;
   solveLegs();
   fk(rootX,rootY,0);
+  wp[B.FNs*3+1]+=shoulderLiftL;
+  wp[B.FFs*3+1]+=shoulderLiftR;
   buildSkin();
 }
 
@@ -573,6 +685,8 @@ function gait(dt,moving,speedMul){
     pose.pitch+=(Math.sin(walkPhase*Math.PI*2)*0.022-pose.pitch)*Math.min(1,dt*10);
     /* Lifelike horizontal feline spine sway & shoulder undulation */
     pose.walkSway+=(Math.sin(walkPhase*Math.PI*2)*0.11-pose.walkSway)*Math.min(1,dt*10);
+    shoulderLiftL+=(Math.sin(walkPhase*Math.PI*2)*0.026-shoulderLiftL)*Math.min(1,dt*10);
+    shoulderLiftR+=(Math.sin((walkPhase+0.5)*Math.PI*2)*0.026-shoulderLiftR)*Math.min(1,dt*10);
     for(var L=0;L<4;L++){
       var leg=LEGS[L];
       var ph=(walkPhase+leg.phase)%1;
@@ -928,6 +1042,16 @@ function startTurnAround(newDir,resumeState){
   enter('turn');
 }
 
+var meadow={phase:'drop',t:0,dur:0.8,x0:0,y0:0,x1:0,y1:0,fromYaw:0,toYaw:0};
+function startMeadowRoam(){
+  introStep=6;
+  meadow.phase='drop';
+  meadow.t=0;meadow.dur=0.75;
+  meadow.x0=px;meadow.y0=py;
+  meadow.x1=clamp(W*0.46,scale,W-scale);
+  meadow.y1=H*0.80;
+  enter('meadow');
+}
 var trans={
   kind:'leap',
   phase:'approach',
@@ -1144,6 +1268,90 @@ function updateBehavior(dt){
   placeScale();
   stateT+=dt;
   allowLowFeet=false;
+
+  /* ---------- CLIP SEQUENCE PLAYBACK (mocap micro-transitions / direct control) ---------- */
+  if(state==='clip'){
+    if(!stepClipPlayer(dt)){
+      enter('perch');
+      pickPerchAction('sit');
+    }
+    py=ground;
+    return;
+  }
+
+  /* ---------- /contact/ 3D MEADOW DEPTH ROAMING ---------- */
+  if(state==='meadow'){
+    meadow.t+=dt;
+    var mu=clamp(meadow.t/Math.max(0.1,meadow.dur),0,1);
+    if(meadow.phase==='drop'){
+      setTailMood('play');
+      allowLowFeet=true;
+      var sdu=smoothstep(mu);
+      px=lerp(meadow.x0,meadow.x1,sdu);
+      py=lerp(meadow.y0,meadow.y1,sdu)-Math.sin(mu*Math.PI)*36;
+      ground=py;
+      depthZ=lerp(0.0,0.06,sdu);
+      pose.pitch=Math.sin(mu*Math.PI)*-0.28;
+      pose.spineArch=Math.sin(mu*Math.PI)*0.12;
+      setFeetLeap(mu);
+      if(mu>=1){meadow.phase='turn_in';meadow.t=0;meadow.dur=0.95;meadow.fromYaw=pose.yaw;meadow.toYaw=Math.PI*0.5;}
+      return;
+    }
+    if(meadow.phase==='turn_in'){
+      setTailMood('play');
+      var tu=smoothstep(mu);
+      pose.yaw=lerp(meadow.fromYaw,meadow.toYaw,tu);
+      pose.spineCurve=Math.sin(mu*Math.PI)*0.88*(meadow.toYaw>=meadow.fromYaw?1:-1);
+      pose.headYaw=Math.sin(mu*Math.PI)*0.45*(meadow.toYaw>=meadow.fromYaw?1:-1);
+      setFeetPivot(meadow.t,false);
+      py=ground;
+      if(mu>=1){meadow.phase='walk_deep';meadow.t=0;meadow.dur=3.1;pose.spineCurve=0;pose.headYaw=0;}
+      return;
+    }
+    if(meadow.phase==='walk_deep'){
+      setTailMood('stalk');
+      var wu=smoothstep(mu);
+      depthZ=lerp(0.06,0.82,wu);
+      px=lerp(meadow.x1,W*0.52,wu);
+      py=lerp(H*0.80,H*0.58,wu);
+      ground=py;
+      pose.yaw=Math.PI*0.5+Math.sin(meadow.t*1.2)*0.12;
+      gait(dt,true,0.86);
+      if(mu>=1){meadow.phase='turn_out';meadow.t=0;meadow.dur=1.15;meadow.fromYaw=pose.yaw;meadow.toYaw=-Math.PI*0.5;}
+      return;
+    }
+    if(meadow.phase==='turn_out'){
+      setTailMood('play');
+      var ou=smoothstep(mu);
+      pose.yaw=lerp(meadow.fromYaw,meadow.toYaw,ou);
+      pose.spineCurve=-Math.sin(mu*Math.PI)*0.94;
+      pose.headYaw=-Math.sin(mu*Math.PI)*0.48;
+      setFeetPivot(meadow.t,false);
+      py=ground;
+      if(mu>=1){meadow.phase='sprint_back';meadow.t=0;meadow.dur=2.2;pose.spineCurve=0;pose.headYaw=0;}
+      return;
+    }
+    if(meadow.phase==='sprint_back'){
+      setTailMood('play');
+      var bu=smoothstep(mu);
+      depthZ=lerp(0.82,0.04,bu);
+      px=lerp(W*0.52,W*0.42,bu);
+      py=lerp(H*0.58,H*0.80,bu);
+      ground=py;
+      pose.yaw=-Math.PI*0.5+Math.sin(meadow.t*2.4)*0.10;
+      gait(dt,true,1.55);
+      if(mu>=1){
+        depthZ=0;
+        headingDir=1;
+        pose.yaw=YAW_R;
+        collectPerches();
+        var backP=perches[0]||null;
+        if(backP){curPerch=null;startTransition(backP,'leap');}
+        else{enter('perch');pickPerchAction('sit');}
+      }
+      return;
+    }
+  }
 
   /* ---------- 3D CURL-AND-STEP TURNAROUND ---------- */
   if(state==='turn'){
@@ -1585,6 +1793,10 @@ function updateBehavior(dt){
 
   if(stateT>=actionDur){
     pose.yaw=headingYaw(headingDir);
+    if(document.body.dataset.page==='contact'&&Math.random()<0.42){
+      startMeadowRoam();
+      return;
+    }
     if(perches.length>1&&(visitsOnPerch>=2||Math.random()<0.62)){
       var nextP=pickNextPerch();
       if(nextP&&nextP!==curPerch){
@@ -1696,12 +1908,14 @@ function frame(now){
   gl.uniform1f(U.uScaleP,SCALE_P);
   gl.uniform2f(U.uView,W,H);
   gl.uniform2f(U.uOrg,px,py);
-  gl.uniform1f(U.uScale,scale);
+  var effScale=scale/(1+depthZ*1.15);
+  var effAlpha=alpha*(1-depthZ*0.24);
+  gl.uniform1f(U.uScale,effScale);
   gl.uniform1f(U.uYaw,pose.yaw);
-  gl.uniform1f(U.uPx,Math.max(1.0,scale/140)*dpr);
+  gl.uniform1f(U.uPx,Math.max(1.0,effScale/140)*dpr);
   gl.uniform1f(U.uTime,time);
   gl.uniform1f(U.uFlare,state==='react'?Math.max(0,1-stateT/1.8):0);
-  gl.uniform1f(U.uAlpha,alpha);
+  gl.uniform1f(U.uAlpha,effAlpha);
   gl.drawArrays(gl.POINTS,0,COUNT);
   run=requestAnimationFrame(frame);
 }
@@ -1723,6 +1937,8 @@ var api={
       yaw:pose.yaw,pitch:pose.pitch,rootY:pose.rootY,
       lie:pose.lie,sit:pose.sit,rear:pose.rear,jaw:pose.jaw,
       spineArch:pose.spineArch,spineCurve:pose.spineCurve,
+      depthZ:depthZ,meadowPhase:state==='meadow'?meadow.phase:null,
+      clipCount:CLIP_LIB?Object.keys(CLIP_LIB).length:0,activeClip:clipPlayer.active?clipPlayer.name:null,
       nb:NB,count:COUNT,total:TOTAL,page:document.body.dataset.page
     };
   },
@@ -1794,6 +2010,25 @@ var api={
     introStep=6;
     return true;
   },
+  clips:function(){return CLIP_LIB?Object.keys(CLIP_LIB):[]},
+  playClip:function(name,fade){
+    introStep=6;
+    clipPlayer.queue=[];
+    clipPlayer.onDone=null;
+    if(!startClip(name,fade))return false;
+    enter('clip');
+    return true;
+  },
+  queueClips:function(names){
+    if(!names||!names.length||!CLIP_LIB)return false;
+    introStep=6;
+    clipPlayer.queue=names.slice(1);
+    clipPlayer.onDone=null;
+    if(!startClip(names[0],0.16))return false;
+    enter('clip');
+    return true;
+  },
+  roamMeadow:function(){startMeadowRoam();return true;},
   bones:function(){return Array.from(wp)},
   _set:function(o){
     if(o.manual!==undefined)manualPose=!!o.manual;

@@ -479,6 +479,13 @@ def generate():
         gy, gx = np.where(gap)
         W_raw[:, gy, gx] = W_raw[:, ny_idx[gy, gx], nx_idx[gy, gx]]
 
+    # Strictly prevent front-leg bones from bleeding onto the central chest/ribcage wall!
+    # Keep chest/ribcage mass rock-solid on chest/rib1..3 while letting shoulder blades glide cleanly.
+    torso_m = (reg == 1)
+    front_leg_bones = [B["FNs"], B["FNu"], B["FNf"], B["FNp"], B["FFs"], B["FFu"], B["FFf"], B["FFp"]]
+    for fb in front_leg_bones:
+        W_raw[fb][torso_m] = 0.0
+
     # Prevent curled tail tip (tail1..tail6) from bleeding onto rump/thigh during 2D shell diffusion
     non_tail = (reg != 4)
     for tb in [B["tail1"], B["tail2"], B["tail3"], B["tail4"], B["tail5"], B["tail6"]]:
@@ -490,10 +497,17 @@ def generate():
     shell_blur_mid  = gaussian_filter(shell_f, sigma=8.0) + 1e-6
     W_wide = np.zeros_like(W_raw)
     W_mid  = np.zeros_like(W_raw)
+    shell_blur_tight = gaussian_filter(shell_f, sigma=6.5) + 1e-6
+    front_leg_set = {B["FNs"], B["FNu"], B["FNf"], B["FNp"], B["FFs"], B["FFu"], B["FFf"], B["FFp"]}
     for bi in range(NB):
         if W_raw[bi].max() > 0:
-            W_wide[bi] = gaussian_filter(W_raw[bi] * shell_f, sigma=18.0) / shell_blur_wide
-            W_mid[bi]  = gaussian_filter(W_raw[bi] * shell_f, sigma=8.0) / shell_blur_mid
+            if bi in front_leg_set:
+                # Tight socket falloff so front-leg motion NEVER pulls the central chest wall!
+                W_wide[bi] = gaussian_filter(W_raw[bi] * shell_f, sigma=6.5) / shell_blur_tight
+                W_mid[bi]  = gaussian_filter(W_raw[bi] * shell_f, sigma=4.5) / (gaussian_filter(shell_f, sigma=4.5) + 1e-6)
+            else:
+                W_wide[bi] = gaussian_filter(W_raw[bi] * shell_f, sigma=18.0) / shell_blur_wide
+                W_mid[bi]  = gaussian_filter(W_raw[bi] * shell_f, sigma=8.0) / shell_blur_mid
 
     t_join = np.clip((v - 0.30) / 0.16, 0.0, 1.0)
     t_join = t_join * t_join * (3.0 - 2.0 * t_join)
@@ -505,6 +519,16 @@ def generate():
     w_wide_p = W_wide[:, pyi, pxi]
 
     w_p = (1.0 - t_join)[None, :] * (0.65 * w_raw_p + 0.35 * w_mid_p) + t_join[None, :] * w_wide_p
+
+    # Hard chest-wall stability guard: zero out front-leg bleed on central chest & ribcage particles
+    # so chest stays 100% anchored to chest/rib1..3 while only the outer shoulder socket glides with FNs/FFs!
+    is_central_chest = (rid == 1) & ((np.abs(z) < 0.135) | (v > 0.62) | (u > 0.75) | (u < 0.54))
+    for fb in [B["FNs"], B["FNu"], B["FNf"], B["FNp"], B["FFs"], B["FFu"], B["FFf"], B["FFp"]]:
+        w_p[fb, is_central_chest] = 0.0
+    # Lower front-arm bones (FNu..FNp, FFu..FFp) NEVER influence any torso particle (rid == 1)
+    is_torso_p = (rid == 1)
+    for fb in [B["FNu"], B["FNf"], B["FNp"], B["FFu"], B["FFf"], B["FFp"]]:
+        w_p[fb, is_torso_p] = 0.0
 
     top2 = np.argpartition(w_p, -2, axis=0)[-2:, :]
     w_a = w_p[top2[0], np.arange(n_main)]
@@ -528,6 +552,9 @@ def generate():
         t_order = {bid: idx for idx, bid in enumerate(TAIL_CHAIN)}
         bad = sum(1 for a, b in zip(tb0, tb1) if abs(t_order.get(int(a), -99) - t_order.get(int(b), -99)) > 1)
         print(f"Tail weight check: {int(m4.sum())} particles, non-consecutive pairs = {bad}")
+    fl_ids = [B["FNs"], B["FNu"], B["FNf"], B["FNp"], B["FFs"], B["FFu"], B["FFf"], B["FFp"]]
+    cc_bleed = int((is_central_chest & (np.isin(b0, fl_ids) | np.isin(b1, fl_ids))).sum())
+    print(f"Chest-wall stability check: {int(is_central_chest.sum())} central chest/rib particles, front-leg bleed = {cc_bleed}")
 
     # Also ensure non-tail rump/thigh particles never grab tail1..tail6
     non_tail_p = (rid != 4)
@@ -698,7 +725,6 @@ def generate():
         f.write(struct.pack("<IIfI", 0x504E5448, N, SCALE_P, NB))
         f.write(rest.astype("<f4").tobytes())
         f.write(arr.tobytes())
-
     print(f"Wrote {OUT_BIN}: {N} particles, {NB} bones ({os.path.getsize(OUT_BIN)} bytes)")
     print(f"Bounds: X=[{X.min():.3f},{X.max():.3f}] Y=[{Y.min():.3f},{Y.max():.3f}] Z=[{Z.min():.3f},{Z.max():.3f}]")
     render_turntable(X, Y, Z, COL, TURNTABLE_PNG)
