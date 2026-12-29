@@ -178,29 +178,27 @@ parts = [
         [0.19, 0.23, 0.21, 0.22, 0.27, 0.30, 0.31, 0.30, 0.19, 0.17, 0.17, 0.12],
         [0.23, 0.29, 0.24, 0.25, 0.28, 0.29, 0.29, 0.28, 0.23, 0.21, 0.21, 0.13], 22, 5),
 
-    # Front-Near leg (lateral shoulder socket at z=+0.16 so ribcage/sternum stays clean in the middle!)
+    # Front-Near (+Z) & Front-Far (-Z) legs: 100% bilaterally symmetric tubes (adapted from dartsolarpunk/coral)
     make_lofted_tube("FN",
-        [v3(B["FNs"]) + Vector((-0.02, 0.06, 0.01)), v3(B["FNs"]), v3(B["FNu"]), v3(B["FNf"]), v3(B["FNp"])],
-        [0.11, 0.105, 0.090, 0.070, 0.064],
-        [0.10, 0.098, 0.085, 0.066, 0.060], 16, 4),
+        [v3(B["FNs"]) + Vector((-0.02, 0.08, -0.02)), v3(B["FNs"]), v3(B["FNu"]), v3(B["FNf"]), v3(B["FNp"])],
+        [0.112, 0.104, 0.084, 0.066, 0.062],
+        [0.104, 0.096, 0.078, 0.062, 0.058], 18, 4),
 
-    # Front-Far leg (lateral shoulder socket at z=-0.16)
     make_lofted_tube("FF",
-        [v3(B["FFs"]) + Vector((-0.02, 0.06, -0.01)), v3(B["FFs"]), v3(B["FFu"]), v3(B["FFf"]), v3(B["FFp"])],
-        [0.105, 0.100, 0.086, 0.066, 0.060],
-        [0.095, 0.094, 0.082, 0.064, 0.058], 16, 4),
+        [v3(B["FFs"]) + Vector((-0.02, 0.08, +0.02)), v3(B["FFs"]), v3(B["FFu"]), v3(B["FFf"]), v3(B["FFp"])],
+        [0.112, 0.104, 0.084, 0.066, 0.062],
+        [0.104, 0.096, 0.078, 0.062, 0.058], 18, 4),
 
-    # Rear-Near leg (joins smoothly into pelvis/haunch at z=+0.155)
+    # Rear-Near (+Z) & Rear-Far (-Z) legs: 100% bilaterally symmetric tubes
     make_lofted_tube("RN",
-        [v3(B["pelvis"]) + Vector((0.0, -0.02, +0.155)), v3(B["RNh"]), v3(B["RNt"]), v3(B["RNs"]), v3(B["RNk"]), v3(B["RNp"])],
-        [0.15, 0.135, 0.110, 0.085, 0.068, 0.065],
-        [0.13, 0.120, 0.100, 0.078, 0.064, 0.060], 16, 4),
+        [v3(B["pelvis"]) + Vector((0.02, -0.02, +0.145)), v3(B["RNh"]), v3(B["RNt"]), v3(B["RNs"]), v3(B["RNk"]), v3(B["RNp"])],
+        [0.145, 0.132, 0.106, 0.080, 0.064, 0.060],
+        [0.125, 0.116, 0.096, 0.074, 0.060, 0.056], 18, 4),
 
-    # Rear-Far leg (joins smoothly into pelvis/haunch at z=-0.155)
     make_lofted_tube("RF",
-        [v3(B["pelvis"]) + Vector((0.05, -0.05, -0.155)), v3(B["RFh"]), v3(B["RFt"]), v3(B["RFs"]), v3(B["RFk"]), v3(B["RFp"])],
-        [0.14, 0.125, 0.102, 0.078, 0.064, 0.060],
-        [0.12, 0.112, 0.094, 0.074, 0.060, 0.056], 16, 4),
+        [v3(B["pelvis"]) + Vector((0.02, -0.02, -0.145)), v3(B["RFh"]), v3(B["RFt"]), v3(B["RFs"]), v3(B["RFk"]), v3(B["RFp"])],
+        [0.145, 0.132, 0.106, 0.080, 0.064, 0.060],
+        [0.125, 0.116, 0.096, 0.074, 0.060, 0.056], 18, 4),
 ]
 
 bpy.ops.object.select_all(action='DESELECT')

@@ -127,31 +127,22 @@ def build_rest_skeleton(aspect):
     sr("ribNear",  0.59, 0.71, +0.14)
     sr("ribFar",   0.59, 0.71, -0.14)
 
-    # Front-Near leg (lateral shoulder socket at z = +0.160)
-    sr("FNs", 0.71, 0.48, +0.160)
-    sr("FNu", 0.75, 0.34, +0.145)
-    sr("FNf", 0.83, 0.12, +0.145)
-    sr("FNp", 0.91, 0.04, +0.145)
+    # 100% Bilaterally Symmetric 3D Quadruped Legs in Relaxed Square-Stand Rest Pose
+    # (Adapted from dartsolarpunk/coral src/panther/skeleton.js: identical X/Y, mirrored +-Z)
+    # Front legs: elbow (FNu/FFu) sits BACKWARD (-X) of shoulder; forearm angles slightly forward-down
+    for prefix, sz in [("FN", +1.0), ("FF", -1.0)]:
+        rest[B[prefix + "s"]] = (+0.430, 0.560, sz * 0.155)  # shoulder
+        rest[B[prefix + "u"]] = (+0.300, 0.370, sz * 0.150)  # elbow (backward -X)
+        rest[B[prefix + "f"]] = (+0.360, 0.130, sz * 0.145)  # wrist / carpus
+        rest[B[prefix + "p"]] = (+0.460, 0.040, sz * 0.145)  # front paw
 
-    # Front-Far leg (lateral shoulder socket at z = -0.160)
-    sr("FFs", 0.57, 0.46, -0.160)
-    sr("FFu", 0.55, 0.32, -0.145)
-    sr("FFf", 0.55, 0.13, -0.145)
-    sr("FFp", 0.60, 0.05, -0.145)
-
-    # Rear-Near leg (z = +0.155 for muscular haunches)
-    sr("RNh", 0.30, 0.68, +0.155)
-    sr("RNt", 0.22, 0.52, +0.155)
-    sr("RNs", 0.14, 0.39, +0.155)
-    sr("RNk", 0.06, 0.16, +0.155)
-    sr("RNp", 0.07, 0.06, +0.155)
-
-    # Rear-Far leg (z = -0.155)
-    sr("RFh", 0.36, 0.61, -0.155)
-    sr("RFt", 0.31, 0.45, -0.155)
-    sr("RFs", 0.23, 0.33, -0.155)
-    sr("RFk", 0.21, 0.12, -0.155)
-    sr("RFp", 0.25, 0.05, -0.155)
+    # Hind legs: knee (RNt/RFt) sits FORWARD (+X) of hip; hock (RNs/RFs) sits BACKWARD (-X) of knee
+    for prefix, sz in [("RN", +1.0), ("RF", -1.0)]:
+        rest[B[prefix + "h"]] = (-0.560, 0.650, sz * 0.155)  # hip
+        rest[B[prefix + "t"]] = (-0.430, 0.440, sz * 0.160)  # knee / stifle (forward +X)
+        rest[B[prefix + "s"]] = (-0.680, 0.240, sz * 0.150)  # hock / heel (backward -X)
+        rest[B[prefix + "k"]] = (-0.620, 0.080, sz * 0.145)  # ankle / metatarsal
+        rest[B[prefix + "p"]] = (-0.530, 0.040, sz * 0.145)  # hind paw
 
     return rest
 
@@ -335,14 +326,19 @@ def generate():
     weight_map[fg & (U > 0.48) & (U < 0.72) & (V > 0.54)] *= 1.35
     weight_map[fg & (V < 0.14)] *= 1.35
 
-    # Sample body+head+jaw+legs ONLY from non-tail foreground (tail is sculpted straight & smoothly tapered in 3D!)
-    fg_body = fg & (reg != 4)
+    # Sample torso+head+jaw+ears ONLY (exclude tail reg==4 and old asymmetric 2D-photo legs reg 5..8;
+    # trim the hanging 2D-photo front-arm stub below the feline brisket curve so chest/shoulder is 100% clean!)
+    X_grid, Y_grid = uv_to_xy(U, V, aspect)
+    brisket_min_y = np.interp(X_grid, [-0.60, -0.20, 0.15, 0.46, 0.62, 0.74], [0.58, 0.50, 0.46, 0.46, 0.52, 0.60])
+    clean_torso = (reg == 1) & (Y_grid >= brisket_min_y)
+    fg_body = fg & (clean_torso | (reg == 2) | (reg == 3))
     ys_fg, xs_fg = np.where(fg_body)
     probs = weight_map[ys_fg, xs_fg]
     probs /= probs.sum()
 
-    N_SURF = 80000
-    N_VOL  = 22500
+    N_SURF = 47000
+    N_VOL  = 13500
+    N_LEGS = 42000  # 10,500 particles per leg x 4 = 100% bilaterally symmetric 3D muscular legs
     N_TAIL = 13000
     N_HERO = 4500
 
@@ -608,12 +604,14 @@ def generate():
             d_ff_u = segdist3(P, rest[B["FFs"]], rest[B["FFu"]])
             d_ff_f = segdist3(P, rest[B["FFu"]], rest[B["FFf"]])
             d_ff_p = segdist3(P, rest[B["FFf"]], rest[B["FFp"]])
+            # Only release arm weight in the upper chest/armpit zone (y > 0.36), NEVER on lower forearm/wrist/paw!
+            armpit_zone = smoothstep_np(0.32, 0.44, P[:, 1])
             lat_n = smoothstep_np(0.035, 0.115, P[:, 2])
             lat_f = smoothstep_np(0.035, 0.115, -P[:, 2])
-            keep_fn_u = smoothstep_np(0.22, 0.11, d_fn_u) * lat_n
-            keep_fn_f = smoothstep_np(0.16, 0.08, np.minimum(d_fn_f, d_fn_p)) * lat_n
-            keep_ff_u = smoothstep_np(0.22, 0.11, d_ff_u) * lat_f
-            keep_ff_f = smoothstep_np(0.16, 0.08, np.minimum(d_ff_f, d_ff_p)) * lat_f
+            keep_fn_u = 1.0 - armpit_zone * (1.0 - smoothstep_np(0.22, 0.11, d_fn_u) * lat_n)
+            keep_fn_f = 1.0 - armpit_zone * (1.0 - smoothstep_np(0.18, 0.09, np.minimum(d_fn_f, d_fn_p)) * lat_n)
+            keep_ff_u = 1.0 - armpit_zone * (1.0 - smoothstep_np(0.22, 0.11, d_ff_u) * lat_f)
+            keep_ff_f = 1.0 - armpit_zone * (1.0 - smoothstep_np(0.18, 0.09, np.minimum(d_ff_f, d_ff_p)) * lat_f)
             rel = np.zeros(nv, dtype=np.float64)
             for bid, kp in [
                 (B["FNu"], keep_fn_u), (B["FNf"], keep_fn_f), (B["FNp"], keep_fn_f),
@@ -689,17 +687,142 @@ def generate():
         b4[mask] = ob4
         w4[mask] = ow4
 
-    # 1. Unified seamless body+upper-limb 4-bone transfer
-    non_tail_upper = (rid != 4) & (v >= 0.42)
-    transfer_from_verts4(non_tail_upper, body_pos, body_b4, body_w4, k=14)
+    # 1. Unified seamless torso+head+neck 4-bone transfer from symmetric BodyShell
+    transfer_from_verts4(np.ones(n_main, dtype=bool), body_pos, body_b4, body_w4, k=14)
 
-    # 2. Lower limbs (v < 0.42): matching +-Z half-space so Near-Leg never grabs Far-Leg
-    low_pos_z = (rid != 4) & (v < 0.42) & (z >= 0.0)
-    low_neg_z = (rid != 4) & (v < 0.42) & (z < 0.0)
-    vm_pos = body_pos[:, 2] >= -0.02
-    vm_neg = body_pos[:, 2] <= +0.02
-    transfer_from_verts4(low_pos_z, body_pos[vm_pos], body_b4[vm_pos], body_w4[vm_pos], k=12)
-    transfer_from_verts4(low_neg_z, body_pos[vm_neg], body_b4[vm_neg], body_w4[vm_neg], k=12)
+    # 2. Synthesize 42,000 (10,500 per leg) 100% bilaterally symmetric 3D muscular volumetric leg particles
+    #    Directly along the symmetric FN/FF and RN/RF bone chains, with Blender+Cotangent-Laplacian 4-bone skinning!
+    vm_pos = body_pos[:, 2] >= -0.015
+    vm_neg = body_pos[:, 2] <= +0.015
+    tree_pos = cKDTree(body_pos[vm_pos].astype(np.float32))
+    tree_neg = cKDTree(body_pos[vm_neg].astype(np.float32))
+    b4_pos, w4_pos = body_b4[vm_pos], body_w4[vm_pos]
+    b4_neg, w4_neg = body_b4[vm_neg], body_w4[vm_neg]
+
+    def synth_3d_leg(chain_pts, radii_x, radii_z, n_pts, z_sign, seed_offset, leg_bone_ids):
+        lrng = np.random.RandomState(700 + seed_offset)
+        pts_arr = np.asarray(chain_pts, dtype=np.float32)
+        seg_vecs = pts_arr[1:] - pts_arr[:-1]
+        seg_lens = np.linalg.norm(seg_vecs, axis=1)
+        cum = np.concatenate([[0.0], np.cumsum(seg_lens)])
+        total_l = float(cum[-1])
+        s_knots = cum / total_l
+
+        n_lsurf = int(n_pts * 0.76)
+        n_lvol  = n_pts - n_lsurf
+        s_val = np.concatenate([lrng.rand(n_lsurf), lrng.rand(n_lvol)]).astype(np.float32)
+        # Piecewise linear centerline + tangent + smooth muscular radius interpolation
+        cx = np.interp(s_val, s_knots, pts_arr[:, 0])
+        cy = np.interp(s_val, s_knots, pts_arr[:, 1])
+        cz = np.interp(s_val, s_knots, pts_arr[:, 2])
+        # Compute local tangent from finite diff along centerline
+        eps_s = 0.004
+        tx_v = np.interp(np.clip(s_val + eps_s, 0, 1), s_knots, pts_arr[:, 0]) - np.interp(np.clip(s_val - eps_s, 0, 1), s_knots, pts_arr[:, 0])
+        ty_v = np.interp(np.clip(s_val + eps_s, 0, 1), s_knots, pts_arr[:, 1]) - np.interp(np.clip(s_val - eps_s, 0, 1), s_knots, pts_arr[:, 1])
+        tz_v = np.interp(np.clip(s_val + eps_s, 0, 1), s_knots, pts_arr[:, 2]) - np.interp(np.clip(s_val - eps_s, 0, 1), s_knots, pts_arr[:, 2])
+        tl = np.sqrt(tx_v*tx_v + ty_v*ty_v + tz_v*tz_v) + 1e-6
+        tx_v /= tl; ty_v /= tl; tz_v /= tl
+        # Orthonormal cross-section basis (u1 in X-Y plane perpendicular to tangent, u2 ~ Z)
+        u1x, u1y, u1z = -ty_v, tx_v, np.zeros_like(tx_v)
+        u1l = np.sqrt(u1x*u1x + u1y*u1y) + 1e-6
+        u1x /= u1l; u1y /= u1l
+        u2x = ty_v * u1z - tz_v * u1y
+        u2y = tz_v * u1x - tx_v * u1z
+        u2z = tx_v * u1y - ty_v * u1x
+        u2l = np.sqrt(u2x*u2x + u2y*u2y + u2z*u2z) + 1e-6
+        u2x /= u2l; u2y /= u2l; u2z /= u2l
+
+        rx = np.interp(s_val, s_knots, radii_x).astype(np.float32)
+        rz = np.interp(s_val, s_knots, radii_z).astype(np.float32)
+        # Rounded paw pad at bottom tip (s > 0.90) & smooth shoulder/hip cap at top (s < 0.08)
+        top_cap = np.where(s_val < 0.06, np.sqrt(np.clip(0.35 + 0.65 * (s_val / 0.06), 0.25, 1.0)), 1.0)
+        paw_bulge = np.where(s_val > 0.88, 1.0 + 0.22 * np.sin(np.clip((s_val - 0.88) / 0.12, 0, 1) * math.pi), 1.0)
+        rx = rx * top_cap * paw_bulge
+        rz = rz * top_cap * paw_bulge
+
+        ang = lrng.uniform(0.0, 2.0 * math.pi, n_pts).astype(np.float32)
+        rf = np.concatenate([
+            lrng.uniform(0.84, 1.0, n_lsurf),
+            np.sqrt(lrng.uniform(0.0, 0.82, n_lvol))
+        ]).astype(np.float32)
+        ca, sa = np.cos(ang), np.sin(ang)
+        lx = cx + rf * (rx * ca * u1x + rz * sa * u2x)
+        ly = cy + rf * (rx * ca * u1y + rz * sa * u2y)
+        lz = cz + rf * (rx * ca * u1z + rz * sa * u2z)
+        # Clamp paw bottoms cleanly to y >= 0.015 so paws sit flush on ground
+        ly = np.maximum(ly, 0.015)
+
+        lnx = ca * u1x + sa * u2x
+        lny = ca * u1y + sa * u2y
+        lnz = ca * u1z + sa * u2z
+        lnl = np.sqrt(lnx*lnx + lny*lny + lnz*lnz) + 1e-6
+        lnx /= lnl; lny /= lnl; lnz /= lnl
+
+        # Match the luminous Blue Panther palette (outer flank bright cyan-blue, inner shadow deep cobalt)
+        outer = np.clip(lnz * z_sign * 0.5 + 0.5, 0.0, 1.0)
+        dorsal = np.clip(lny * 0.5 + 0.5, 0.0, 1.0)
+        lit_f = np.clip(0.55 * outer + 0.45 * dorsal, 0.0, 1.0)
+        paw_glow = np.clip((s_val - 0.82) / 0.18, 0.0, 1.0) * 0.14
+        lcol = np.zeros((n_pts, 3), dtype=np.float32)
+        lcol[:, 0] = 0.01 + 0.03 * lit_f + 0.04 * paw_glow
+        lcol[:, 1] = 0.22 + 0.54 * (lit_f ** 1.05) + 0.16 * paw_glow
+        lcol[:, 2] = 0.56 + 0.42 * (lit_f ** 0.72) + 0.06 * paw_glow
+        lcol[n_lsurf:] *= 0.66
+        lcol *= lrng.uniform(0.92, 1.08, (n_pts, 1)).astype(np.float32)
+        lcol = np.clip(lcol, 0.0, 1.0)
+        lsz = np.concatenate([
+            0.54 + 0.30 * lrng.rand(n_lsurf),
+            0.46 + 0.24 * lrng.rand(n_lvol)
+        ]).astype(np.float32)
+
+        # Transfer smooth 4-bone cotangent-Laplacian weights from matching +-Z half of BodyShell
+        lpts = np.stack([lx, ly, lz], axis=1).astype(np.float32)
+        tr = tree_pos if z_sign > 0 else tree_neg
+        sb4, sw4 = (b4_pos, w4_pos) if z_sign > 0 else (b4_neg, w4_neg)
+        ldists, lidxs = tr.query(lpts, k=14)
+        linv = 1.0 / ((ldists + 0.008) ** 2)
+        linv /= linv.sum(axis=1, keepdims=True)
+        lacc = np.zeros((n_pts, NB), dtype=np.float32)
+        lrows = np.arange(n_pts)[:, None]
+        for slot in range(4):
+            np.add.at(lacc, (lrows, sb4[lidxs, slot]), linv * sw4[lidxs, slot])
+        # Below the shoulder/hip blend zone (s_val > 0.20), strictly allow ONLY this leg's own bones (zero rib3/sternum pull!)
+        low_m = s_val > 0.20
+        if low_m.any():
+            allow_mask = np.zeros(NB, dtype=np.float32)
+            allow_mask[leg_bone_ids] = 1.0
+            lacc[low_m] *= allow_mask[None, :]
+            rs = lacc[low_m].sum(axis=1)
+            empty = rs < 1e-6
+            if empty.any():
+                idx_low = np.where(low_m)[0][empty]
+                lacc[idx_low, leg_bone_ids[-1]] = 1.0
+        lb4, lw4 = top4_quant(lacc)
+        return lx, ly, lz, lnx, lny, lnz, lcol, lsz, lb4, lw4
+
+    n_each_leg = N_LEGS // 4
+    leg_specs = [
+        # Front-Near (+Z) and Front-Far (-Z): IDENTICAL radii & bone-chain lengths (100% symmetric!)
+        ([rest[B["FNs"]] + np.array([-0.02, 0.09, -0.02]), rest[B["FNs"]], rest[B["FNu"]], rest[B["FNf"]], rest[B["FNp"]]],
+         [0.106, 0.098, 0.078, 0.058, 0.058], [0.096, 0.090, 0.072, 0.054, 0.056], +1.0, 5, 1, [B["FNs"], B["FNu"], B["FNf"], B["FNp"]]),
+        ([rest[B["FFs"]] + np.array([-0.02, 0.09, +0.02]), rest[B["FFs"]], rest[B["FFu"]], rest[B["FFf"]], rest[B["FFp"]]],
+         [0.106, 0.098, 0.078, 0.058, 0.058], [0.096, 0.090, 0.072, 0.054, 0.056], -1.0, 6, 2, [B["FFs"], B["FFu"], B["FFf"], B["FFp"]]),
+        # Rear-Near (+Z) and Rear-Far (-Z): IDENTICAL radii & bone-chain lengths (100% symmetric!)
+        ([rest[B["pelvis"]] + np.array([0.02, -0.02, +0.140]), rest[B["RNh"]], rest[B["RNt"]], rest[B["RNs"]], rest[B["RNk"]], rest[B["RNp"]]],
+         [0.138, 0.126, 0.098, 0.072, 0.056, 0.056], [0.118, 0.110, 0.088, 0.066, 0.052, 0.054], +1.0, 7, 3, [B["RNh"], B["RNt"], B["RNs"], B["RNk"], B["RNp"]]),
+        ([rest[B["pelvis"]] + np.array([0.02, -0.02, -0.140]), rest[B["RFh"]], rest[B["RFt"]], rest[B["RFs"]], rest[B["RFk"]], rest[B["RFp"]]],
+         [0.138, 0.126, 0.098, 0.072, 0.056, 0.056], [0.118, 0.110, 0.088, 0.066, 0.052, 0.054], -1.0, 8, 4, [B["RFh"], B["RFt"], B["RFs"], B["RFk"], B["RFp"]]),
+    ]
+    for c_pts, rx_l, rz_l, zs_l, r_id, s_off, lb_ids in leg_specs:
+        lx, ly, lz, lnx, lny, lnz, lcol, lsz, lb4, lw4 = synth_3d_leg(c_pts, rx_l, rz_l, n_each_leg, zs_l, s_off, lb_ids)
+        x   = np.concatenate([x, lx]);     y   = np.concatenate([y, ly]);     z   = np.concatenate([z, lz])
+        nx  = np.concatenate([nx, lnx]);   ny  = np.concatenate([ny, lny]);   nz  = np.concatenate([nz, lnz])
+        col = np.concatenate([col, lcol]); sz  = np.concatenate([sz, lsz])
+        b4  = np.concatenate([b4, lb4], axis=0)
+        w4  = np.concatenate([w4, lw4], axis=0)
+        rid = np.concatenate([rid, np.full(n_each_leg, r_id, dtype=np.uint8)])
+        u   = np.concatenate([u, np.zeros(n_each_leg, dtype=np.float32)])
+        v   = np.concatenate([v, np.zeros(n_each_leg, dtype=np.float32)])
 
     # 3. Synthesize 13,000 silky-smooth STRAIGHT tapered 3D volumetric tail particles along tail0..tail13!
     t_x0 = float(rest[B["pelvis"], 0]) - 0.045
@@ -842,24 +965,18 @@ def generate():
     for zs in (+0.112, -0.112):
         add_cone((ex0, ey0, zs), (ex1, ey1, zs*0.86), 0.0035, 0.0065, 380, B["head"], [0.92, 0.98, 1.0], 0.88)
 
-    # Crisp toe-ridge highlights on all 4 wider muscular paws
-    paws = [
-        (B["FNp"], 0.915, 0.042, +0.145),
-        (B["FFp"], 0.605, 0.052, -0.145),
-        (B["RNp"], 0.075, 0.062, +0.155),
-        (B["RFp"], 0.255, 0.052, -0.155),
-    ]
-    for pbone, pu, pv, pz in paws:
-        px0, py0 = uv_to_xy(pu, pv, aspect)
-        for tz in (-0.036, 0.0, +0.036):
+    # Crisp toe-ridge highlights on all 4 symmetric 3D muscular paws
+    for pbone in [B["FNp"], B["FFp"], B["RNp"], B["RFp"]]:
+        px0, py0, pz = float(rest[pbone, 0]), float(rest[pbone, 1]), float(rest[pbone, 2])
+        for tz in (-0.032, 0.0, +0.032):
             add_cone((px0 - 0.016, py0 + 0.009, pz + tz), (px0 + 0.034, py0 - 0.006, pz + tz*1.08),
-                     0.012, 0.006, 95, pbone, [0.18, 0.78, 1.0], 0.72)
+                     0.011, 0.0055, 95, pbone, [0.18, 0.78, 1.0], 0.72)
 
-    # Remaining hero budget: dorsal & rib highlight ridge (symmetric across +-Z)
+    # Remaining hero budget: dorsal & rib highlight ridge (symmetric across +-Z, torso/head only)
     used_hero = sum(len(a) for a in hx)
     rem_hero = max(0, N_HERO - used_hero)
     if rem_hero > 0:
-        bright_m = fg & (lum > 0.78)
+        bright_m = fg_body & (lum > 0.78)
         bys, bxs = np.where(bright_m)
         bi = rng.choice(len(bxs), size=rem_hero, replace=True)
         bu = (bxs[bi] + rng.uniform(-0.3, 0.3, rem_hero)) / float(W - 1)
