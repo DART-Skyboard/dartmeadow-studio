@@ -59,11 +59,12 @@ vec3 act(int m,vec3 p,vec2 v,float id,inout vec3 n,out float fast){
   if(m==0){float a=h(id)*6.283,z=h(id+.37)*2.-1.,r=1.2+3.6*pow(h(id+.71),.6);a+=t*.03/r;float q=sqrt(1.-z*z);return vec3(cos(a)*q*1.7,z,sin(a)*q)*r;}
   if(m==2){p.y+=sin(t*.9+p.z*.5)*.03;}
   else if(m==3){
-    float g=sin(t*.7+p.x*.9)+.5*sin(t*1.7+p.z*2.);
-    float ru=uCat.w*smoothstep(1.3,0.0,length(p.xy-uCat.xy));
-    p.x+=v.y*(g*.05+sin(t*11.0+p.y*5.0)*ru*0.075);
-    p.y+=v.y*(sin(t*2.6+id)*.006+cos(t*9.5+p.x*4.0)*ru*0.045);
-    p.z+=v.y*(cos(t*.6+p.y)*.03+sin(t*10.0+id)*ru*0.05);
+    float gust=0.65+0.35*sin(t*0.42+p.x*0.5-p.z*0.35);
+    float g=(sin(t*.7+p.x*.9)+.5*sin(t*1.7+p.z*2.))*gust;
+    float ru=uCat.w*smoothstep(1.55,0.0,length(p.xy-uCat.xy));
+    p.x+=v.y*(g*.055+sin(t*11.5+p.y*5.2+id*.3)*ru*0.085);
+    p.y+=v.y*(sin(t*2.6+id)*.007+cos(t*9.5+p.x*4.2)*ru*0.050);
+    p.z+=v.y*(cos(t*.6+p.y)*.034+sin(t*10.2+id)*ru*0.060);
   }
   else if(m==4){p.z+=sin(t*.8+p.y*1.4)*.015;}
   else if(m==5){
@@ -71,8 +72,9 @@ vec3 act(int m,vec3 p,vec2 v,float id,inout vec3 n,out float fast){
     float seg=floor(v.y*16.0+0.5)/16.0;
     float fl=mix(v.y,seg,0.50);
     float bend=fl*fl*(1.50-0.50*fl);
-    float g=sin(p.x*1.1+p.z*.6-t*1.1)+.55*sin(p.x*2.7-p.z*1.9-t*1.9);
-    p.x+=bend*(.16+g*.15);p.y-=bend*abs(g)*.05;
+    float gust=0.62+0.38*sin(t*0.48-p.x*0.38+p.z*0.26);
+    float g=(sin(p.x*1.1+p.z*.6-t*1.15)+.55*sin(p.x*2.7-p.z*1.9-t*1.95))*gust;
+    p.x+=bend*(.15+g*.17);p.z+=bend*sin(p.x*0.9+t*0.8)*0.04*gust;p.y-=bend*abs(g)*.055;
     vec2 pushXZ=vec2(0.0);
     float flatY=0.0;
     /* Direct 3D collision against the panther's 4 live body/paw collider spheres */
@@ -305,7 +307,7 @@ function flight(dt){
     }else{
       bInt.t+=dt;
       var bu=Math.min(1,bInt.t/Math.max(0.05,bInt.dur));
-      var bs=bu*bu*(3-2*bu);
+      var bs=bu*bu*bu*(bu*(bu*6-15)+10);
       var hDir=si.panther.headingDir>=0?1:-1;var noseNx=((si.panther.noseX+hDir*52)/W)*2-1,noseNy=1-((si.panther.noseY-8)/H)*2;
       var rumpNx=(si.panther.rumpX/W)*2-1,rumpNy=1-(si.panther.rumpY/H)*2;
       if(bInt.phase==='swoop'){
@@ -316,8 +318,8 @@ function flight(dt){
         f.tyaw=(noseNx<bInt.p0[0])?-1.1:1.1;
         if(bu>=1){bInt.phase='stare';bInt.t=0;bInt.dur=2.4;}
       }else if(bInt.phase==='stare'){
-        bInt.ox=noseNx+Math.sin(time*4.5)*0.015;
-        bInt.oy=noseNy+Math.cos(time*5.8)*0.012;
+        bInt.ox=noseNx+Math.sin(time*4.6)*0.016+Math.sin(time*11.3)*0.004;
+        bInt.oy=noseNy+Math.cos(time*6.1)*0.013+Math.cos(time*13.7)*0.003;
         bInt.scale=0.15;
         f.tyaw=si.panther.headingDir>=0?-1.35:1.35;
         if(bu>=1){bInt.phase='dart_around';bInt.t=0;bInt.dur=1.55;bInt.p0=[bInt.ox,bInt.oy];}

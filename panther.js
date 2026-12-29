@@ -204,7 +204,7 @@ gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
 gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
 
 /* Fetch binary cloud (v12: full 3D muscular breadth, 38-bone dense spine, seamless solid-shell & kink-free tail) */
-var binUrl='/forms/panther.bin?v=19';
+var binUrl='/forms/panther.bin?v=20';
 fetch(binUrl).then(function(r){if(!r.ok)throw new Error('panther.bin '+r.status);return r.arrayBuffer()}).then(function(buf){
   var dv=new DataView(buf);
   var magic=dv.getUint32(0,true);
@@ -236,11 +236,11 @@ fetch(binUrl).then(function(r){if(!r.ok)throw new Error('panther.bin '+r.status)
 
 /* ---------------- Real Big-Cat Audio Engine (preloaded real recordings via Web Audio + HTMLAudio fallback) ---------------- */
 var SOUND_FILES={
-  growl:['/sounds/panther_growl_1.mp3?v=19','/sounds/panther_growl_2.mp3?v=19'],
-  snarl:['/sounds/panther_growl_2.mp3?v=19'],
-  rumble:['/sounds/panther_growl_1.mp3?v=19']
+  growl:['/sounds/panther_growl_1.mp3?v=20','/sounds/panther_growl_2.mp3?v=20'],
+  snarl:['/sounds/panther_growl_2.mp3?v=20'],
+  rumble:['/sounds/panther_growl_1.mp3?v=20']
 };
-var ALL_SOUND_URLS=['/sounds/panther_growl_1.mp3?v=19','/sounds/panther_growl_2.mp3?v=19'];
+var ALL_SOUND_URLS=['/sounds/panther_growl_1.mp3?v=20','/sounds/panther_growl_2.mp3?v=20'];
 var audioCtx=null;
 var rawAudio={};
 var decodedAudio={};
@@ -363,7 +363,7 @@ var shoulderLiftL=0,shoulderLiftR=0; /* alternating shoulder-blade glide while c
 
 /* ---------------- 35-Clip Mocap/Keyframe Library & Seamless Cross-Fade Blender ---------------- */
 var CLIP_LIB=null;
-fetch('/forms/panther_clips.json?v=19').then(function(r){if(!r.ok)throw new Error('clips '+r.status);return r.json()}).then(function(j){
+fetch('/forms/panther_clips.json?v=20').then(function(r){if(!r.ok)throw new Error('clips '+r.status);return r.json()}).then(function(j){
   CLIP_LIB=j&&j.clips?j.clips:null;
 }).catch(function(){});
 
@@ -623,13 +623,69 @@ function solveLegs(){
 
 var time=0;
 var turnWave={active:false,u:0,sign:1,amp:1};
+/* Living micro-motion: independent ear twitches, subtle cursor awareness, damped landing follow-through & paw-wake atmospheric motes */
+var earTwitchN=0,earTwitchF=0,earTimerN=2.4,earTimerF=4.1;
+var ptrPos={x:-1,y:-1,active:false};
+addEventListener('pointermove',function(e){ptrPos.x=e.clientX;ptrPos.y=e.clientY;ptrPos.active=true;},{passive:true});
+var landSpring=0,landVel=0;
+function triggerLandImpulse(strength){landVel-=strength;}
+var wakeCv=document.createElement('canvas');
+wakeCv.setAttribute('aria-hidden','true');
+wakeCv.style.cssText='position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;mix-blend-mode:screen;';
+document.body.appendChild(wakeCv);
+var wakeCtx=wakeCv.getContext('2d');
+var wakeMotes=[];
+function spawnPawWake(sx,sy,vx,vy,count,alphaMul){
+  if(REDUCED||!wakeCtx)return;
+  var n=count||6;
+  for(var i=0;i<n;i++){
+    if(wakeMotes.length>=48)wakeMotes.shift();
+    var ang=Math.random()*Math.PI*2;
+    var sp=14+Math.random()*38;
+    wakeMotes.push({
+      x:sx+(Math.random()-0.5)*22,
+      y:sy-Math.random()*6,
+      vx:(vx||0)*0.22+Math.cos(ang)*sp,
+      vy:(vy||0)*0.12-Math.abs(Math.sin(ang))*sp*0.65-8,
+      life:0,maxLife:0.55+Math.random()*0.45,
+      r:1.2+Math.random()*1.8,
+      hue:Math.random()<0.65?'rgba(62,212,255,':'rgba(116,138,255,',
+      a:(alphaMul||0.55)*(0.6+Math.random()*0.4)
+    });
+  }
+}
+function stepWakeMotes(dt){
+  if(!wakeCtx)return;
+  if(wakeCv.width!==Math.round(W*dpr)||wakeCv.height!==Math.round(H*dpr)){
+    wakeCv.width=Math.round(W*dpr);wakeCv.height=Math.round(H*dpr);
+  }
+  wakeCtx.clearRect(0,0,wakeCv.width,wakeCv.height);
+  if(!wakeMotes.length)return;
+  wakeCtx.save();
+  wakeCtx.scale(dpr,dpr);
+  for(var i=wakeMotes.length-1;i>=0;i--){
+    var m=wakeMotes[i];
+    m.life+=dt;
+    if(m.life>=m.maxLife){wakeMotes.splice(i,1);continue;}
+    var drag=Math.exp(-dt*2.8);
+    m.vx*=drag;m.vy=m.vy*drag-10*dt; /* gentle upward atmospheric drift */
+    m.x+=m.vx*dt;m.y+=m.vy*dt;
+    var u=m.life/m.maxLife;
+    var a=m.a*(1-u)*(1-u);
+    wakeCtx.fillStyle=m.hue+a.toFixed(3)+')';
+    wakeCtx.beginPath();
+    wakeCtx.arc(m.x,m.y,m.r*(1+u*0.6),0,Math.PI*2);
+    wakeCtx.fill();
+  }
+  wakeCtx.restore();
+}
 var prevPx=0,prevPy=0;
 var manualPose=false;
 function applyPose(){
   for(var i=0;i<NB;i++)qid(i);
   var lie=pose.lie,sit=pose.sit,rear=pose.rear;
   var arch=pose.spineArch,curve=pose.spineCurve,sway=pose.walkSway;
-  var br=Math.sin(time*1.5)*0.006;
+  var br=Math.sin(time*1.38)*0.009*(1-pose.rear*0.5)+landSpring*0.24;
 
   /* Sequential skeletal wave helper for true C/U-curve feline turnarounds (head leads, spine coils front-to-back, pelvis follows!) */
   var tw=turnWave;
@@ -651,8 +707,8 @@ function applyPose(){
   qsetEuler(B.neck2,   curve*0.13-sway*0.10+twBone(0.03,0.36),  pose.headPitch*0.28+lie*0.05-sit*0.05-rear*0.14);
   qsetEuler(B.head,    pose.headYaw+curve*0.14+twBone(0.00,0.44), pose.headPitch*0.55-rear*0.12);
   qsetEuler(B.jaw,     0, -pose.jaw*0.50);
-  qsetEuler(B.earN,    0, -pose.ear*0.45+Math.sin(time*2.3)*0.03);
-  qsetEuler(B.earF,    0, -pose.ear*0.45+Math.sin(time*2.1+1)*0.03);
+  qsetEuler(B.earN,    earTwitchN*0.35, -pose.ear*0.45+Math.sin(time*2.3)*0.03+earTwitchN*0.28);
+  qsetEuler(B.earF,   -earTwitchF*0.35, -pose.ear*0.45+Math.sin(time*2.1+1)*0.03+earTwitchF*0.28);
 
   /* Smooth FK mood-driven 3D tail */
   for(var t=0;t<7;t++){
@@ -661,7 +717,7 @@ function applyPose(){
 
   var rootX=rest[B.pelvis*3];
   var breathe=Math.sin(time*1.5)*0.006*(1-lie)*(1-rear*0.7);
-  var rootY=pose.rootY+breathe;
+  var rootY=pose.rootY+breathe+landSpring*0.14;
   fk(rootX,rootY,0);
   /* Alternating shoulder-blade glide: shift FNs/FFs vertically by shoulderLiftL/R while central chest stays rock-solid! */
   wp[B.FNs*3+1]+=shoulderLiftL;
@@ -690,13 +746,19 @@ function lerpFeet(targets,rate,lifts){
 function gait(dt,moving,speedMul){
   speedMul=speedMul||1;
   if(moving){
+    var isFast=speedMul>1.35;
     walkPhase=(walkPhase+dt*0.96*speedMul)%1;
-    pose.rootY+=(0.77+Math.sin(walkPhase*Math.PI*4)*0.018-pose.rootY)*Math.min(1,dt*10);
-    pose.pitch+=(Math.sin(walkPhase*Math.PI*2)*0.022-pose.pitch)*Math.min(1,dt*10);
-    /* Lifelike horizontal feline spine sway & shoulder undulation */
-    pose.walkSway+=(Math.sin(walkPhase*Math.PI*2)*0.11-pose.walkSway)*Math.min(1,dt*10);
-    shoulderLiftL+=(Math.sin(walkPhase*Math.PI*2)*0.026-shoulderLiftL)*Math.min(1,dt*10);
-    shoulderLiftR+=(Math.sin((walkPhase+0.5)*Math.PI*2)*0.026-shoulderLiftR)*Math.min(1,dt*10);
+    var baseY=isFast?0.785:0.755;
+    var bobAmp=isFast?0.028:0.014;
+    pose.rootY+=(baseY+Math.sin(walkPhase*Math.PI*4)*bobAmp-pose.rootY)*Math.min(1,dt*10);
+    pose.pitch+=(Math.sin(walkPhase*Math.PI*2)*(isFast?0.048:0.018)-pose.pitch)*Math.min(1,dt*10);
+    /* Dynamic spine flexion during explosive sprints, silky horizontal hip sway & scapula glide during regal stalks */
+    if(isFast)pose.spineArch+=(Math.sin(walkPhase*Math.PI*2)*0.11-pose.spineArch)*Math.min(1,dt*10);
+    pose.walkSway+=(Math.sin(walkPhase*Math.PI*2)*(isFast?0.08:0.13)-pose.walkSway)*Math.min(1,dt*10);
+    var scapAmp=isFast?0.022:0.032;
+    shoulderLiftL+=(Math.sin(walkPhase*Math.PI*2)*scapAmp-shoulderLiftL)*Math.min(1,dt*10);
+    shoulderLiftR+=(Math.sin((walkPhase+0.5)*Math.PI*2)*scapAmp-shoulderLiftR)*Math.min(1,dt*10);
+    if(isFast&&Math.random()<dt*7.5)spawnPawWake(px,py,-headingDir*60,0,2,0.34);
     for(var L=0;L<4;L++){
       var leg=LEGS[L];
       var ph=(walkPhase+leg.phase)%1;
@@ -1892,6 +1954,7 @@ function updateBehavior(dt){
     }
 
     if(trans.phase==='land'){
+      if(trans.t<=dt*1.5){triggerLandImpulse(0.55);spawnPawWake(px,py,0,0,9,0.52);}
       setTailMood('idle');
       var lu=clamp(u,0,1);
       var dip=Math.sin(lu*Math.PI);
@@ -2127,6 +2190,17 @@ function frame(now){
   if(!REDUCED&&!manualPose)time+=dt;
   updateBehavior(REDUCED?0:dt);
   updateTail(REDUCED?0:dt);
+  if(!REDUCED){
+    /* Damped harmonic landing/halt absorption spring */
+    var acc=-landSpring*110-landVel*12.5;
+    landVel+=acc*dt;landSpring+=landVel*dt;
+    if(Math.abs(landSpring)<1e-4&&Math.abs(landVel)<1e-4){landSpring=0;landVel=0;}
+    /* Independent living ear twitches */
+    earTimerN-=dt;if(earTimerN<=0){earTwitchN=1;earTimerN=2.8+Math.random()*4.5;}
+    earTimerF-=dt;if(earTimerF<=0){earTwitchF=1;earTimerF=3.2+Math.random()*5.0;}
+    earTwitchN*=Math.exp(-dt*10);earTwitchF*=Math.exp(-dt*10);
+    stepWakeMotes(dt);
+  }
   if(REDUCED&&!manualPose&&state==='intro'&&introStep<3){
     collectPerches();
     var p0=perches[0];
