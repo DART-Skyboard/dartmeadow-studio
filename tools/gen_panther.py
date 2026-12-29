@@ -98,19 +98,19 @@ def build_rest_skeleton(aspect):
     sr("neck1",   0.77, 0.825, 0.0)
     sr("neck2",   0.83, 0.835, 0.0)
     sr("head",    0.89, 0.830, 0.0)
-    sr("jaw",     0.90, 0.710, 0.0)
+    sr("jaw",     0.895, 0.705, 0.0)
     sr("earN",    0.89, 0.940, +0.105)
     sr("earF",    0.89, 0.940, -0.105)
 
     # 7-joint S-curve tail
     tail_uv = [
-        (0.26, 0.80),
-        (0.20, 0.72),
-        (0.14, 0.61),
-        (0.08, 0.53),
-        (0.02, 0.60),
-        (0.06, 0.72),
-        (0.14, 0.76),
+        (0.24, 0.77),
+        (0.18, 0.68),
+        (0.12, 0.58),
+        (0.04, 0.55),
+        (0.015, 0.66),
+        (0.075, 0.76),
+        (0.165, 0.855),
     ]
     for i, (tu, tv) in enumerate(tail_uv):
         sr(f"tail{i}", tu, tv, 0.0)
@@ -157,8 +157,8 @@ def segment_regions(fg, W, H):
 
     # Exact polyline distance segmentation between Tail S-curve and Rear-Near leg (eliminates split/ghost tail!)
     tail_poly = np.array([
-        [0.26, 0.80], [0.20, 0.72], [0.14, 0.61], [0.08, 0.53],
-        [0.02, 0.60], [0.06, 0.72], [0.14, 0.76]
+        [0.24, 0.77], [0.18, 0.68], [0.12, 0.58], [0.04, 0.55],
+        [0.015, 0.66], [0.075, 0.76], [0.165, 0.855]
     ], dtype=np.float32)
     rn_poly = np.array([
         [0.30, 0.68], [0.22, 0.52], [0.14, 0.39], [0.06, 0.16], [0.07, 0.06]
@@ -177,7 +177,7 @@ def segment_regions(fg, W, H):
     d_tail = poly_dist(u, v, tail_poly)
     d_rn   = poly_dist(u, v, rn_poly)
     # Any foreground pixel in the tail zone (u < 0.275, v > 0.44) closer to tail S-curve than to RN leg is 100% tail!
-    is_tail = fg & (u < 0.275) & (v > 0.44) & ((d_tail < d_rn * 0.98) | (v > 0.67))
+    is_tail = fg & (u < 0.245) & (v > 0.48) & ((d_tail < d_rn * 0.96) | (u < 0.205))
     reg[is_tail] = 4
 
     rn_rf_split = 0.15 + 0.21 * np.clip(v / 0.60, 0, 1) ** 1.15
@@ -195,7 +195,7 @@ def segment_regions(fg, W, H):
     is_fn = fg & (u > fn_left) & (v < fn_top)
     reg[is_fn] = 5
 
-    is_jaw = fg & (u > 0.895) & (v > 0.56) & (v < 0.715)
+    is_jaw = fg & (u > 0.888) & (v > 0.58) & (v < 0.708)
     reg[is_jaw] = 2
 
     is_ear = fg & (u > 0.86) & (u < 0.945) & (v > 0.925)
@@ -458,39 +458,42 @@ def generate():
     col[N_SURF:] *= 0.66
     sz[N_SURF:] = 0.54 + 0.26 * rng.rand(N_VOL)
 
-    # ---- True Hidden Watertight 3D Solid-Shell Container + Blender 4.2.3 Automatic Bone Heat Weights ----
-    rest_npz = "/tmp/panther_rest_v16.npz"
-    shell_npz = "/tmp/panther_shell_weights_v16.npz"
+    # ---- ONE SINGLE UNIFIED Voxel-Remeshed Watertight 3D Solid-Shell + Blender 4.2.3 Bone Heat Weights ----
+    rest_npz = "/tmp/panther_rest_v19.npz"
+    shell_npz = "/tmp/panther_shell_weights_v19.npz"
     np.savez(rest_npz, rest=rest)
     blender_bin = "/home/box/apps/blender-4.2.3-linux-x64/blender"
     heat_py = "/workspace/dartmeadow-studio/tools/blender_heat_weights.py"
-    print("Running Blender 4.2.3 headless Automatic Bone Heat Weighting (ARMATURE_AUTO) on watertight solid shell...")
+    print("Running Blender 4.2.3 headless Unified Solid-Shell ARMATURE_AUTO Bone Heat Weighting...")
     subprocess.run(
         [blender_bin, "--background", "--python", heat_py, "--", rest_npz, shell_npz],
         check=True
     )
     sh_data = np.load(shell_npz)
+    body_pos = sh_data["body_pos"]
+    body_b0  = sh_data["body_b0"]
+    body_b1  = sh_data["body_b1"]
+    body_bw  = sh_data["body_bw"]
+    tail_pos = sh_data["tail_pos"]
+    tail_b0  = sh_data["tail_b0"]
+    tail_b1  = sh_data["tail_b1"]
+    tail_bw  = sh_data["tail_bw"]
 
     n_main = len(x)
     b0 = np.full(n_main, B["pelvis"], dtype=np.uint8)
     b1 = np.full(n_main, B["pelvis"], dtype=np.uint8)
     bw = np.ones(n_main, dtype=np.float32)
-
     pts_3d = np.stack([x, y, z], axis=1).astype(np.float32)
 
-    def transfer_cage_weights(mask, rid_key, allowed_chain=None):
+    def transfer_from_verts(mask, sv, sb0, sb1, sbw, k=12, allowed_chain=None):
         if not mask.any():
             return
-        sv = sh_data[f"pos_{rid_key}"]
-        sb0 = sh_data[f"b0_{rid_key}"]
-        sb1 = sh_data[f"b1_{rid_key}"]
-        sbw = sh_data[f"bw_{rid_key}"]
         tree = cKDTree(sv)
-        k = min(8, len(sv))
-        dists, idxs = tree.query(pts_3d[mask], k=k)
-        if k == 1:
+        kk = min(k, len(sv))
+        dists, idxs = tree.query(pts_3d[mask], k=kk)
+        if kk == 1:
             dists = dists[:, None]; idxs = idxs[:, None]
-        inv_w = 1.0 / ((dists + 0.004) ** 2)
+        inv_w = 1.0 / ((dists + 0.008) ** 2)
         inv_w /= inv_w.sum(axis=1, keepdims=True)
 
         m_n = int(mask.sum())
@@ -509,7 +512,6 @@ def generate():
         ow1 = np.where(sw, wa, wb)
         obw = np.clip(ow0 / (ow0 + ow1 + 1e-6), 0.0, 1.0).astype(np.float32)
 
-        # For 1D chains like Tail, guarantee strictly consecutive bone pairs so S-loops can never kink!
         if allowed_chain is not None:
             ord_map = {bid: i for i, bid in enumerate(allowed_chain)}
             for j in range(m_n):
@@ -519,52 +521,40 @@ def generate():
                     ob1[j] = ob0[j]
                     obw[j] = 1.0
 
-        b0[mask] = ob0
-        b1[mask] = ob1
-        bw[mask] = obw
+        b0[mask] = ob0; b1[mask] = ob1; bw[mask] = obw
 
-    transfer_cage_weights(rid == 1, 1)
-    transfer_cage_weights(rid == 4, 4, allowed_chain=TAIL_CHAIN)
-    transfer_cage_weights(rid == 5, 5)
-    transfer_cage_weights(rid == 6, 6)
-    transfer_cage_weights(rid == 7, 7)
-    transfer_cage_weights(rid == 8, 8)
+    # 1. Unified seamless body+upper-limb transfer (ZERO hard rid seams across chest/armpit or hip/thigh!)
+    non_tail_upper = (rid != 4) & (v >= 0.42)
+    transfer_from_verts(non_tail_upper, body_pos, body_b0, body_b1, body_bw, k=14)
 
-    # ---- HARD MATHEMATICAL VERIFICATION AUDIT ----
-    tail_set = set(TAIL_CHAIN)
-    fn_set = set(FN_CHAIN)
-    ff_set = set(FF_CHAIN)
-    rn_set = set(RN_CHAIN)
-    rf_set = set(RF_CHAIN)
-    spine_set = set(SPINE_CHAIN)
+    # 2. Lower limbs (v < 0.42): same unified Blender shell, restricted to matching +-Z half-space so Near-Leg never grabs Far-Leg!
+    low_pos_z = (rid != 4) & (v < 0.42) & (z >= 0.0)
+    low_neg_z = (rid != 4) & (v < 0.42) & (z < 0.0)
+    vm_pos = body_pos[:, 2] >= -0.02
+    vm_neg = body_pos[:, 2] <= +0.02
+    transfer_from_verts(low_pos_z, body_pos[vm_pos], body_b0[vm_pos], body_b1[vm_pos], body_bw[vm_pos], k=12)
+    transfer_from_verts(low_neg_z, body_pos[vm_neg], body_b0[vm_neg], body_b1[vm_neg], body_bw[vm_neg], k=12)
 
-    def check_branch(name, mask, allowed):
-        arr_allow = np.array(list(allowed), dtype=np.uint8)
-        bad = int((mask & (~np.isin(b0, arr_allow) | ~np.isin(b1, arr_allow))).sum())
-        print(f"AUDIT {name}: {int(mask.sum())} particles, out-of-branch bleed = {bad}")
-        assert bad == 0, f"{name} had {bad} out-of-branch bleed particles!"
+    # 3. Tail (rid == 4): strictly consecutive Blender heat weights along full S-curve to real tip (0.165, 0.855)!
+    m4 = rid == 4
+    transfer_from_verts(m4, tail_pos, tail_b0, tail_b1, tail_bw, k=10, allowed_chain=TAIL_CHAIN)
 
-    check_branch("Torso/Spine (rid=1)", rid == 1, spine_set)
-    check_branch("Tail (rid=4)",        rid == 4, tail_set)
-    check_branch("Front-Near (rid=5)",  rid == 5, fn_set)
-    check_branch("Front-Far (rid=6)",   rid == 6, ff_set)
-    check_branch("Rear-Near (rid=7)",   rid == 7, rn_set)
-    check_branch("Rear-Far (rid=8)",    rid == 8, rf_set)
-
-    # Verify zero non-tail particles carry tail0..tail6
+    # Audit: zero non-tail particles on tail bones, zero tail particles on non-tail bones!
     tail_only = np.array([B[f"tail{i}"] for i in range(7)], dtype=np.uint8)
     ghost_tail = int(((rid != 4) & (np.isin(b0, tail_only) | np.isin(b1, tail_only))).sum())
-    print(f"AUDIT Ghost-Tail Check: non-tail particles on tail bones = {ghost_tail}")
-    assert ghost_tail == 0, f"Ghost tail bleed = {ghost_tail}!"
+    tail_allow = np.array(TAIL_CHAIN, dtype=np.uint8)
+    tail_bad = int((m4 & (~np.isin(b0, tail_allow) | ~np.isin(b1, tail_allow))).sum())
+    print(f"AUDIT Unified Shell: body+legs={int((rid!=4).sum())}, tail={int(m4.sum())}, tail_bad={tail_bad}, ghost_tail={ghost_tail}")
+    assert ghost_tail == 0 and tail_bad == 0
 
-    # Jaw crisp hinge
+    # 4. Crisp Hinged Lower Jaw (100% lower jaw & chin below mouth split on jaw bone, fading smoothly into head at rear TMJ hinge!)
     m2 = rid == 2
     if m2.any():
-        jx, jy = rest[B["jaw"], 0], rest[B["jaw"], 1]
-        d_hinge = np.hypot(x[m2] - jx, y[m2] - jy)
         b0[m2] = B["jaw"]
         b1[m2] = B["head"]
-        bw[m2] = np.clip((d_hinge - 0.01) / 0.06, 0.2, 1.0)
+        # Smooth hinge falloff right at TMJ (u=0.888 -> 0.912), 100% jaw forward of u=0.912!
+        bw[m2] = np.clip((u[m2] - 0.886) / 0.026, 0.15, 1.0)
+        print(f"AUDIT Hinged Lower Jaw: {int(m2.sum())} particles cleanly bound to jaw (head fade at TMJ hinge)")
 
     # Twin ears crisp bones
     m3 = rid == 3

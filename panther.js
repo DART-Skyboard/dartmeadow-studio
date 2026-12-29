@@ -204,7 +204,7 @@ gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
 gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
 
 /* Fetch binary cloud (v12: full 3D muscular breadth, 38-bone dense spine, seamless solid-shell & kink-free tail) */
-var binUrl='/forms/panther.bin?v=18';
+var binUrl='/forms/panther.bin?v=19';
 fetch(binUrl).then(function(r){if(!r.ok)throw new Error('panther.bin '+r.status);return r.arrayBuffer()}).then(function(buf){
   var dv=new DataView(buf);
   var magic=dv.getUint32(0,true);
@@ -236,11 +236,11 @@ fetch(binUrl).then(function(r){if(!r.ok)throw new Error('panther.bin '+r.status)
 
 /* ---------------- Real Big-Cat Audio Engine (preloaded real recordings via Web Audio + HTMLAudio fallback) ---------------- */
 var SOUND_FILES={
-  growl:['/sounds/panther_growl_1.mp3?v=18','/sounds/panther_growl_2.mp3?v=18'],
-  snarl:['/sounds/panther_growl_2.mp3?v=18'],
-  rumble:['/sounds/panther_growl_1.mp3?v=18']
+  growl:['/sounds/panther_growl_1.mp3?v=19','/sounds/panther_growl_2.mp3?v=19'],
+  snarl:['/sounds/panther_growl_2.mp3?v=19'],
+  rumble:['/sounds/panther_growl_1.mp3?v=19']
 };
-var ALL_SOUND_URLS=['/sounds/panther_growl_1.mp3?v=18','/sounds/panther_growl_2.mp3?v=18'];
+var ALL_SOUND_URLS=['/sounds/panther_growl_1.mp3?v=19','/sounds/panther_growl_2.mp3?v=19'];
 var audioCtx=null;
 var rawAudio={};
 var decodedAudio={};
@@ -363,7 +363,7 @@ var shoulderLiftL=0,shoulderLiftR=0; /* alternating shoulder-blade glide while c
 
 /* ---------------- 35-Clip Mocap/Keyframe Library & Seamless Cross-Fade Blender ---------------- */
 var CLIP_LIB=null;
-fetch('/forms/panther_clips.json?v=18').then(function(r){if(!r.ok)throw new Error('clips '+r.status);return r.json()}).then(function(j){
+fetch('/forms/panther_clips.json?v=19').then(function(r){if(!r.ok)throw new Error('clips '+r.status);return r.json()}).then(function(j){
   CLIP_LIB=j&&j.clips?j.clips:null;
 }).catch(function(){});
 

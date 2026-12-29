@@ -1,4 +1,4 @@
-import sys, os, math
+import sys, math
 import numpy as np
 import bpy
 import bmesh
@@ -38,7 +38,6 @@ PARENTS = [
     0, 33, 34, 35, 36,
 ]
 
-# Child bone for tail/head orientation of each armature bone
 PRIMARY_CHILD = {}
 for i in range(1, 38):
     p = PARENTS[i]
@@ -46,7 +45,7 @@ for i in range(1, 38):
         PRIMARY_CHILD[p] = i
 PRIMARY_CHILD[0] = B["lumbar1"]
 PRIMARY_CHILD[6] = B["neck1"]
-PRIMARY_CHILD[9] = -1  # head tip extends +X
+PRIMARY_CHILD[9] = -1
 
 def clear_scene():
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -63,23 +62,24 @@ def build_armature():
         eb = arm_data.edit_bones.new(NAMES[i])
         h = Vector((float(rest[i, 0]), float(rest[i, 1]), float(rest[i, 2])))
         eb.head = h
-        c = PRIMARY_CHILD.get(i, -1)
-        if c >= 0:
-            t = Vector((float(rest[c, 0]), float(rest[c, 1]), float(rest[c, 2])))
-            if (t - h).length < 0.015:
-                t = h + Vector((0.05, 0.0, 0.0))
-            eb.tail = t
+        if i == B["jaw"]:
+            # Jaw extends cleanly down-and-forward from TMJ hinge to lower jaw tip / lower canines
+            eb.tail = h + Vector((0.15, -0.06, 0.0))
         else:
-            p = PARENTS[i]
-            if p >= 0:
-                d = h - Vector((float(rest[p, 0]), float(rest[p, 1]), float(rest[p, 2])))
-                if d.length < 0.01:
-                    d = Vector((0.08, 0.0, 0.0))
-                else:
-                    d = d.normalized() * 0.08
-                eb.tail = h + d
+            c = PRIMARY_CHILD.get(i, -1)
+            if c >= 0:
+                t = Vector((float(rest[c, 0]), float(rest[c, 1]), float(rest[c, 2])))
+                if (t - h).length < 0.015:
+                    t = h + Vector((0.05, 0.0, 0.0))
+                eb.tail = t
             else:
-                eb.tail = h + Vector((0.10, 0.0, 0.0))
+                p = PARENTS[i]
+                if p >= 0:
+                    d = h - Vector((float(rest[p, 0]), float(rest[p, 1]), float(rest[p, 2])))
+                    d = Vector((0.08, 0.0, 0.0)) if d.length < 0.01 else d.normalized() * 0.08
+                    eb.tail = h + d
+                else:
+                    eb.tail = h + Vector((0.10, 0.0, 0.0))
         ebones.append(eb)
 
     for i in range(1, 38):
@@ -88,12 +88,8 @@ def build_armature():
     bpy.ops.object.mode_set(mode='OBJECT')
     return arm_obj
 
-def make_lofted_tube_mesh(name, pts, rad_y, rad_z, n_seg=18, sub_steps=4):
-    """Create a watertight, capped elliptical solid-shell tube along polyline pts."""
-    # Subdivide polyline smoothly
-    dense_pts = []
-    dense_ry = []
-    dense_rz = []
+def make_lofted_tube(name, pts, rad_y, rad_z, n_seg=20, sub_steps=4):
+    dense_pts, dense_ry, dense_rz = [], [], []
     for i in range(len(pts) - 1):
         p0, p1 = pts[i], pts[i + 1]
         for s in range(sub_steps):
@@ -101,9 +97,7 @@ def make_lofted_tube_mesh(name, pts, rad_y, rad_z, n_seg=18, sub_steps=4):
             dense_pts.append(p0 * (1.0 - t) + p1 * t)
             dense_ry.append(rad_y[i] * (1.0 - t) + rad_y[i + 1] * t)
             dense_rz.append(rad_z[i] * (1.0 - t) + rad_z[i + 1] * t)
-    dense_pts.append(pts[-1])
-    dense_ry.append(rad_y[-1])
-    dense_rz.append(rad_z[-1])
+    dense_pts.append(pts[-1]); dense_ry.append(rad_y[-1]); dense_rz.append(rad_z[-1])
 
     bm = bmesh.new()
     rings = []
@@ -116,32 +110,24 @@ def make_lofted_tube_mesh(name, pts, rad_y, rad_z, n_seg=18, sub_steps=4):
             tang = (dense_pts[-1] - dense_pts[-2]).normalized()
         else:
             tang = (dense_pts[r_idx + 1] - dense_pts[r_idx - 1]).normalized()
-        # Local frame: keep Z-axis aligned laterally when tangent is in XY plane
         z_ref = Vector((0.0, 0.0, 1.0))
         if abs(tang.dot(z_ref)) > 0.92:
             z_ref = Vector((1.0, 0.0, 0.0))
-        u_lat = z_ref - tang * tang.dot(z_ref)
-        u_lat.normalize()
+        u_lat = (z_ref - tang * tang.dot(z_ref)).normalized()
         u_up = tang.cross(u_lat).normalized()
-
-        ry = dense_ry[r_idx]
-        rz = dense_rz[r_idx]
+        ry, rz = dense_ry[r_idx], dense_rz[r_idx]
         ring = []
         for s in range(n_seg):
             ang = 2.0 * math.pi * s / n_seg
-            pos = c + u_up * (ry * math.cos(ang)) + u_lat * (rz * math.sin(ang))
-            ring.append(bm.verts.new(pos))
+            ring.append(bm.verts.new(c + u_up * (ry * math.cos(ang)) + u_lat * (rz * math.sin(ang))))
         rings.append(ring)
 
-    # Connect rings
     for r_idx in range(n_rings - 1):
-        r0 = rings[r_idx]
-        r1 = rings[r_idx + 1]
+        r0, r1 = rings[r_idx], rings[r_idx + 1]
         for s in range(n_seg):
             sn = (s + 1) % n_seg
             bm.faces.new((r0[s], r0[sn], r1[sn], r1[s]))
 
-    # Watertight hemispherical end caps
     v_start = bm.verts.new(dense_pts[0] - (dense_pts[1] - dense_pts[0]).normalized() * (dense_ry[0] * 0.45))
     v_end = bm.verts.new(dense_pts[-1] + (dense_pts[-1] - dense_pts[-2]).normalized() * (dense_ry[-1] * 0.45))
     for s in range(n_seg):
@@ -157,31 +143,94 @@ def make_lofted_tube_mesh(name, pts, rad_y, rad_z, n_seg=18, sub_steps=4):
     bpy.context.collection.objects.link(obj)
     return obj
 
-def run_heat_bind_for_branch(arm_obj, mesh_obj, allowed_bone_ids):
-    """Bind a watertight solid-shell branch using Blender's Automatic Bone Heat Weights
-    (ARMATURE_AUTO), restricted to its anatomical bone chain so zero cross-bleed is possible,
-    then smooth 6 iterations, limit to 2 bones per vertex, and normalize!"""
-    # Temporarily disable deform on bones outside this anatomical branch
-    for bone in arm_obj.data.bones:
-        bone.use_deform = (B[bone.name] in allowed_bone_ids)
+clear_scene()
+arm = build_armature()
 
-    bpy.ops.object.select_all(action='DESELECT')
-    mesh_obj.select_set(True)
-    arm_obj.select_set(True)
-    bpy.context.view_layer.objects.active = arm_obj
-    bpy.ops.object.parent_set(type='ARMATURE_AUTO')
+def v3(idx):
+    return Vector((float(rest[idx, 0]), float(rest[idx, 1]), float(rest[idx, 2])))
 
-    # Smooth vertex groups 6 iterations, limit to 2 bones, normalize!
-    bpy.ops.object.select_all(action='DESELECT')
-    mesh_obj.select_set(True)
-    bpy.context.view_layer.objects.active = mesh_obj
-    bpy.ops.object.mode_set(mode='WEIGHT_PAINT')
-    bpy.ops.object.vertex_group_smooth(group_select_mode='ALL', factor=0.55, repeat=6, expand=0.0)
-    bpy.ops.object.vertex_group_limit_total(group_select_mode='ALL', limit=2)
-    bpy.ops.object.vertex_group_normalize_all(group_select_mode='ALL', lock_active=False)
-    bpy.ops.object.mode_set(mode='OBJECT')
+# 1. Build ONE SINGLE UNIFIED watertight solid-shell panther body (torso + neck + head + all 4 legs cleanly separated in +-Z!)
+parts = [
+    # Torso + Neck + Head (thick muscular container)
+    make_lofted_tube("Torso",
+        [v3(B["pelvis"]) - Vector((0.12, 0.04, 0)), v3(B["pelvis"]), v3(B["lumbar1"]), v3(B["lumbar2"]),
+         v3(B["rib1"]), v3(B["rib2"]), v3(B["rib3"]), v3(B["chest"]), v3(B["neck1"]), v3(B["neck2"]),
+         v3(B["head"]), v3(B["head"]) + Vector((0.18, -0.02, 0))],
+        [0.19, 0.23, 0.21, 0.22, 0.25, 0.27, 0.28, 0.27, 0.19, 0.17, 0.17, 0.12],
+        [0.23, 0.29, 0.24, 0.25, 0.29, 0.30, 0.31, 0.31, 0.23, 0.21, 0.21, 0.13], 22, 5),
 
-    # Extract vertex positions + top-2 (b0, b1, w0)
+    # Front-Near leg (joins smoothly into chest/shoulder at z=+0.145, never touches FF!)
+    make_lofted_tube("FN",
+        [v3(B["chest"]) + Vector((0.0, -0.08, +0.145)), v3(B["FNs"]), v3(B["FNu"]), v3(B["FNf"]), v3(B["FNp"])],
+        [0.13, 0.115, 0.095, 0.072, 0.065],
+        [0.12, 0.110, 0.090, 0.068, 0.062], 16, 4),
+
+    # Front-Far leg (joins smoothly into chest/shoulder at z=-0.145)
+    make_lofted_tube("FF",
+        [v3(B["chest"]) + Vector((-0.10, -0.09, -0.145)), v3(B["FFs"]), v3(B["FFu"]), v3(B["FFf"]), v3(B["FFp"])],
+        [0.125, 0.110, 0.090, 0.068, 0.062],
+        [0.115, 0.105, 0.086, 0.065, 0.060], 16, 4),
+
+    # Rear-Near leg (joins smoothly into pelvis/haunch at z=+0.155)
+    make_lofted_tube("RN",
+        [v3(B["pelvis"]) + Vector((0.0, -0.02, +0.155)), v3(B["RNh"]), v3(B["RNt"]), v3(B["RNs"]), v3(B["RNk"]), v3(B["RNp"])],
+        [0.15, 0.135, 0.110, 0.085, 0.068, 0.065],
+        [0.13, 0.120, 0.100, 0.078, 0.064, 0.060], 16, 4),
+
+    # Rear-Far leg (joins smoothly into pelvis/haunch at z=-0.155)
+    make_lofted_tube("RF",
+        [v3(B["pelvis"]) + Vector((0.05, -0.05, -0.155)), v3(B["RFh"]), v3(B["RFt"]), v3(B["RFs"]), v3(B["RFk"]), v3(B["RFp"])],
+        [0.14, 0.125, 0.102, 0.078, 0.064, 0.060],
+        [0.12, 0.112, 0.094, 0.074, 0.060, 0.056], 16, 4),
+]
+
+# Join all body+leg tubes into ONE object and Voxel Remesh into ONE SINGLE seamless manifold watertight solid panther!
+bpy.ops.object.select_all(action='DESELECT')
+for o in parts:
+    o.select_set(True)
+body_obj = parts[0]
+bpy.context.view_layer.objects.active = body_obj
+bpy.ops.object.join()
+
+remesh = body_obj.modifiers.new("VoxelRemesh", 'REMESH')
+remesh.mode = 'VOXEL'
+remesh.voxel_size = 0.024
+remesh.use_smooth_shade = True
+bpy.ops.object.modifier_apply(modifier="VoxelRemesh")
+
+# Light Laplacian smooth so armpit & hip sockets are silky organic creases!
+sm = body_obj.modifiers.new("Smooth", 'SMOOTH')
+sm.factor = 0.5
+sm.iterations = 4
+bpy.ops.object.modifier_apply(modifier="Smooth")
+
+print(f"Unified Voxel-Remeshed Solid Panther Shell: {len(body_obj.data.vertices)} verts, {len(body_obj.data.polygons)} polys")
+
+# Disable tail, jaw, ear bones during unified body+legs heat bind so they never bleed into torso/hips!
+body_bones = set(
+    [B["pelvis"], B["lumbar1"], B["lumbar2"], B["rib1"], B["rib2"], B["rib3"], B["chest"], B["neck1"], B["neck2"], B["head"]] +
+    [B["FNs"], B["FNu"], B["FNf"], B["FNp"], B["FFs"], B["FFu"], B["FFf"], B["FFp"]] +
+    [B["RNh"], B["RNt"], B["RNs"], B["RNk"], B["RNp"], B["RFh"], B["RFt"], B["RFs"], B["RFk"], B["RFp"]]
+)
+for bone in arm.data.bones:
+    bone.use_deform = (B[bone.name] in body_bones)
+
+bpy.ops.object.select_all(action='DESELECT')
+body_obj.select_set(True)
+arm.select_set(True)
+bpy.context.view_layer.objects.active = arm
+bpy.ops.object.parent_set(type='ARMATURE_AUTO')
+
+bpy.ops.object.select_all(action='DESELECT')
+body_obj.select_set(True)
+bpy.context.view_layer.objects.active = body_obj
+bpy.ops.object.mode_set(mode='WEIGHT_PAINT')
+bpy.ops.object.vertex_group_smooth(group_select_mode='ALL', factor=0.55, repeat=8, expand=0.0)
+bpy.ops.object.vertex_group_limit_total(group_select_mode='ALL', limit=2)
+bpy.ops.object.vertex_group_normalize_all(group_select_mode='ALL', lock_active=False)
+bpy.ops.object.mode_set(mode='OBJECT')
+
+def extract_weights(mesh_obj, fallback_bid):
     vg_to_bid = {vg.index: B[vg.name] for vg in mesh_obj.vertex_groups if vg.name in B}
     verts = mesh_obj.data.vertices
     n = len(verts)
@@ -189,85 +238,49 @@ def run_heat_bind_for_branch(arm_obj, mesh_obj, allowed_bone_ids):
     b0 = np.zeros(n, dtype=np.uint8)
     b1 = np.zeros(n, dtype=np.uint8)
     bw = np.ones(n, dtype=np.float32)
-
-    fallback = allowed_bone_ids[0]
     for vi, v in enumerate(verts):
         pos[vi] = (v.co.x, v.co.y, v.co.z)
-        pairs = []
-        for g in v.groups:
-            if g.group in vg_to_bid and g.weight > 1e-5:
-                pairs.append((g.weight, vg_to_bid[g.group]))
+        pairs = [(g.weight, vg_to_bid[g.group]) for g in v.groups if g.group in vg_to_bid and g.weight > 1e-5]
         pairs.sort(reverse=True)
         if not pairs:
-            b0[vi] = fallback; b1[vi] = fallback; bw[vi] = 1.0
+            b0[vi] = fallback_bid; b1[vi] = fallback_bid; bw[vi] = 1.0
         elif len(pairs) == 1:
             b0[vi] = pairs[0][1]; b1[vi] = pairs[0][1]; bw[vi] = 1.0
         else:
-            w0, i0 = pairs[0]
-            w1, i1 = pairs[1]
-            s = w0 + w1
+            w0, i0 = pairs[0]; w1, i1 = pairs[1]; s = w0 + w1
             b0[vi] = i0; b1[vi] = i1; bw[vi] = w0 / s if s > 1e-6 else 1.0
-
-    # Clean up mesh object
-    bpy.data.objects.remove(mesh_obj, do_unlink=True)
     return pos, b0, b1, bw
 
-clear_scene()
-arm = build_armature()
+body_pos, body_b0, body_b1, body_bw = extract_weights(body_obj, B["pelvis"])
+print(f"Unified Body Heat Weights: {len(body_pos)} verts, active bones={len(set(body_b0.tolist())|set(body_b1.tolist()))}")
 
-def v3(idx):
-    return Vector((float(rest[idx, 0]), float(rest[idx, 1]), float(rest[idx, 2])))
+# 2. Build dedicated watertight Tail tube (exact S-curve all the way to real tip!) and bind with ARMATURE_AUTO
+tail_obj = make_lofted_tube("TailShell",
+    [v3(B["pelvis"]), v3(B["tail0"]), v3(B["tail1"]), v3(B["tail2"]), v3(B["tail3"]), v3(B["tail4"]), v3(B["tail5"]), v3(B["tail6"])],
+    [0.095, 0.082, 0.068, 0.058, 0.052, 0.046, 0.040, 0.032],
+    [0.095, 0.082, 0.068, 0.058, 0.052, 0.046, 0.040, 0.032], 16, 5)
+tail_bones = {B["pelvis"], B["tail0"], B["tail1"], B["tail2"], B["tail3"], B["tail4"], B["tail5"], B["tail6"]}
+for bone in arm.data.bones:
+    bone.use_deform = (B[bone.name] in tail_bones)
 
-# Build watertight 3D solid-shell containers (~12% thicker than the 120k particle cloud!)
-branches = [
-    # rid=1: Torso + Neck + Head (continuous muscular elliptical container, zero cutouts!)
-    (1, [B["pelvis"], B["lumbar1"], B["lumbar2"], B["rib1"], B["rib2"], B["rib3"], B["chest"], B["neck1"], B["neck2"], B["head"]],
-     [v3(B["pelvis"]) - Vector((0.12, 0.04, 0)), v3(B["pelvis"]), v3(B["lumbar1"]), v3(B["lumbar2"]),
-      v3(B["rib1"]), v3(B["rib2"]), v3(B["rib3"]), v3(B["chest"]), v3(B["neck1"]), v3(B["neck2"]),
-      v3(B["head"]), v3(B["head"]) + Vector((0.18, -0.02, 0))],
-     [0.18, 0.22, 0.20, 0.21, 0.24, 0.26, 0.27, 0.26, 0.18, 0.16, 0.16, 0.11],
-     [0.22, 0.28, 0.24, 0.25, 0.29, 0.30, 0.31, 0.31, 0.23, 0.21, 0.21, 0.13], 22, 5),
+bpy.ops.object.select_all(action='DESELECT')
+tail_obj.select_set(True); arm.select_set(True)
+bpy.context.view_layer.objects.active = arm
+bpy.ops.object.parent_set(type='ARMATURE_AUTO')
 
-    # rid=4: Tail (cleanly separated watertight tube along S-curve!)
-    (4, [B["pelvis"], B["tail0"], B["tail1"], B["tail2"], B["tail3"], B["tail4"], B["tail5"], B["tail6"]],
-     [v3(B["pelvis"]), v3(B["tail0"]), v3(B["tail1"]), v3(B["tail2"]), v3(B["tail3"]), v3(B["tail4"]), v3(B["tail5"]), v3(B["tail6"])],
-     [0.095, 0.082, 0.068, 0.058, 0.052, 0.046, 0.040, 0.034],
-     [0.095, 0.082, 0.068, 0.058, 0.052, 0.046, 0.040, 0.034], 16, 5),
+bpy.ops.object.select_all(action='DESELECT')
+tail_obj.select_set(True)
+bpy.context.view_layer.objects.active = tail_obj
+bpy.ops.object.mode_set(mode='WEIGHT_PAINT')
+bpy.ops.object.vertex_group_smooth(group_select_mode='ALL', factor=0.55, repeat=6, expand=0.0)
+bpy.ops.object.vertex_group_limit_total(group_select_mode='ALL', limit=2)
+bpy.ops.object.vertex_group_normalize_all(group_select_mode='ALL', lock_active=False)
+bpy.ops.object.mode_set(mode='OBJECT')
 
-    # rid=5: Front-Near leg (cleanly separated at z=+0.145)
-    (5, [B["chest"], B["FNs"], B["FNu"], B["FNf"], B["FNp"]],
-     [v3(B["FNs"]) + Vector((0, 0.08, 0)), v3(B["FNs"]), v3(B["FNu"]), v3(B["FNf"]), v3(B["FNp"])],
-     [0.12, 0.115, 0.095, 0.072, 0.065],
-     [0.12, 0.115, 0.095, 0.072, 0.065], 16, 5),
+tail_pos, tail_b0, tail_b1, tail_bw = extract_weights(tail_obj, B["tail0"])
+print(f"Tail Heat Weights: {len(tail_pos)} verts, bones={sorted(set(tail_b0.tolist())|set(tail_b1.tolist()))}")
 
-    # rid=6: Front-Far leg (cleanly separated at z=-0.145)
-    (6, [B["chest"], B["FFs"], B["FFu"], B["FFf"], B["FFp"]],
-     [v3(B["FFs"]) + Vector((0, 0.08, 0)), v3(B["FFs"]), v3(B["FFu"]), v3(B["FFf"]), v3(B["FFp"])],
-     [0.115, 0.11, 0.09, 0.068, 0.062],
-     [0.115, 0.11, 0.09, 0.068, 0.062], 16, 5),
-
-    # rid=7: Rear-Near leg (cleanly separated at z=+0.155)
-    (7, [B["pelvis"], B["RNh"], B["RNt"], B["RNs"], B["RNk"], B["RNp"]],
-     [v3(B["RNh"]) + Vector((0, 0.07, 0)), v3(B["RNh"]), v3(B["RNt"]), v3(B["RNs"]), v3(B["RNk"]), v3(B["RNp"])],
-     [0.14, 0.135, 0.11, 0.085, 0.068, 0.065],
-     [0.13, 0.128, 0.105, 0.080, 0.065, 0.062], 16, 5),
-
-    # rid=8: Rear-Far leg (cleanly separated at z=-0.155)
-    (8, [B["pelvis"], B["RFh"], B["RFt"], B["RFs"], B["RFk"], B["RFp"]],
-     [v3(B["RFh"]) + Vector((0, 0.07, 0)), v3(B["RFh"]), v3(B["RFt"]), v3(B["RFs"]), v3(B["RFk"]), v3(B["RFp"])],
-     [0.13, 0.125, 0.102, 0.078, 0.064, 0.060],
-     [0.122, 0.118, 0.098, 0.075, 0.062, 0.058], 16, 5),
-]
-
-out_dict = {}
-for rid, allowed, pts, ry, rz, nseg, sub in branches:
-    mobj = make_lofted_tube_mesh(f"Shell_R{rid}", pts, ry, rz, n_seg=nseg, sub_steps=sub)
-    pos, b0, b1, bw = run_heat_bind_for_branch(arm, mobj, allowed)
-    out_dict[f"pos_{rid}"] = pos
-    out_dict[f"b0_{rid}"] = b0
-    out_dict[f"b1_{rid}"] = b1
-    out_dict[f"bw_{rid}"] = bw
-    print(f"Blender ARMATURE_AUTO Heat Shell rid={rid}: {len(pos)} verts, bones={sorted(set(b0.tolist())|set(b1.tolist()))}")
-
-np.savez(out_npz, **out_dict)
-print("Saved Blender heat weights to", out_npz)
+np.savez(out_npz,
+    body_pos=body_pos, body_b0=body_b0, body_b1=body_b1, body_bw=body_bw,
+    tail_pos=tail_pos, tail_b0=tail_b0, tail_b1=tail_b1, tail_bw=tail_bw)
+print("Saved unified Blender heat weights to", out_npz)
