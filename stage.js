@@ -254,6 +254,24 @@ function projectMeadowPoint(lx,ly,lz,R,pl,asp,uScr){
   return {sx:(ndcX*0.5+0.5)*W,sy:(0.5-ndcY*0.5)*H,w:w};
 }
 window.__meadowVerify=function(){return lastMeadowVerify;};
+window.__meadowProject=function(lx,ly,lz){
+  if(!B||B.sc.mode!==5)return null;
+  var asp=W/Math.max(1,H),uScr=menu?0:scroll*.6;
+  var R_m=rot(B.pl,B.sc);
+  var q=projectMeadowPoint(lx,ly,lz,R_m,B.pl,asp,uScr);
+  return {
+    x:q.sx,y:q.sy,w:q.w,
+    depth:Math.max(0.04,Math.min(1.55,(q.w-4.2)*0.34)),
+    scaleMul:Math.max(0.28,Math.min(1.35,5.2/Math.max(1.8,q.w))),
+    dragYaw:drag.yaw,dragPitch:drag.pitch,dragOn:drag.on,
+    swayYaw:still?0:Math.sin(time*.31)*.1
+  };
+};
+window.__meadowUnproject=function(sx,sy){
+  if(!B||B.sc.mode!==5)return null;
+  var asp=W/Math.max(1,H),uScr=menu?0:scroll*.6;
+  return unprojectToMeadow(sx,sy,rot(B.pl,B.sc),B.pl,asp,uScr,-0.90);
+};
 /* Exact high-res 3D trunk & branch collision capsules extracted directly from forms/tree.bin */
 var TREE_CAPS={
   trunk:[[0.045,-1.90,-0.028,0.44],[-0.016,-1.736,0.028,0.248],[-0.002,-1.571,-0.013,0.148],[0.071,-1.407,0.022,0.119],[0.087,-1.242,-0.010,0.118],[0.109,-1.078,0.009,0.110],[0.134,-0.913,0.039,0.122],[0.137,-0.749,0.063,0.214],[0.092,-0.584,0.027,0.174],[0.110,-0.420,0.042,0.246]],
@@ -409,7 +427,26 @@ function draw(now){
       catTrailList[ti].age+=dt;
       if(catTrailList[ti].age>2.6)catTrailList.splice(ti,1);
     }
-    if(pm&&pm.active&&pm.spheres&&pm.spheres.length){
+    if(pm&&pm.active&&pm.localAnchor){
+      var la=pm.localAnchor;
+      var cyL=Math.cos(la.localYaw||0),syL=Math.sin(la.localYaw||0);
+      var offs=[0.38,0.0,-0.38,0.58],rads=[0.46,0.54,0.48,0.38];
+      var strL=Math.min(1.45,0.95+(pm.speed||0)*0.30);
+      for(var ci=0;ci<4;ci++){
+        catBodyArr[ci*4]=la.lx+offs[ci]*cyL;
+        catBodyArr[ci*4+1]=la.lz-offs[ci]*syL;
+        catBodyArr[ci*4+2]=rads[ci];
+        catBodyArr[ci*4+3]=strL;
+      }
+      var rpA=projectMeadowPoint(la.lx,la.ly!==undefined?la.ly:-0.90,la.lz,R_m,B.pl,asp,uScr);
+      lastMeadowVerify={catScreen:[Math.round(pm.px||rpA.sx),Math.round(pm.py||rpA.sy)],reprojScreen:[Math.round(rpA.sx),Math.round(rpA.sy)],pixelError:Number(Math.hypot(rpA.sx-(pm.px||rpA.sx),rpA.sy-(pm.py||rpA.sy)).toFixed(3)),localXZ:[Number(la.lx.toFixed(3)),Number(la.lz.toFixed(3))],rWorld:0.54,anchored:true};
+      catTrailTick+=dt;
+      if(catTrailTick>=0.14){
+        catTrailTick=0;
+        catTrailList.unshift({x:la.lx,z:la.lz,r:0.58,age:0});
+        if(catTrailList.length>8)catTrailList.length=8;
+      }
+    }else if(pm&&pm.active&&pm.spheres&&pm.spheres.length){
       var sp0=null;
       for(var ci=0;ci<4;ci++){
         var sp=pm.spheres[Math.min(ci,pm.spheres.length-1)];

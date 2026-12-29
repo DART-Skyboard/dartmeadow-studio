@@ -209,7 +209,7 @@ gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
 gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
 
 /* Fetch binary cloud (v12: full 3D muscular breadth, 38-bone dense spine, seamless solid-shell & kink-free tail) */
-var binUrl='/forms/panther.bin?v=23';
+var binUrl='/forms/panther.bin?v=24';
 fetch(binUrl).then(function(r){if(!r.ok)throw new Error('panther.bin '+r.status);return r.arrayBuffer()}).then(function(buf){
   var dv=new DataView(buf);
   var magic=dv.getUint32(0,true);
@@ -242,11 +242,11 @@ fetch(binUrl).then(function(r){if(!r.ok)throw new Error('panther.bin '+r.status)
 
 /* ---------------- Real Big-Cat Audio Engine (preloaded real recordings via Web Audio + HTMLAudio fallback) ---------------- */
 var SOUND_FILES={
-  growl:['/sounds/panther_growl_1.mp3?v=23','/sounds/panther_growl_2.mp3?v=23'],
-  snarl:['/sounds/panther_growl_2.mp3?v=23'],
-  rumble:['/sounds/panther_growl_1.mp3?v=23']
+  growl:['/sounds/panther_growl_1.mp3?v=24','/sounds/panther_growl_2.mp3?v=24'],
+  snarl:['/sounds/panther_growl_2.mp3?v=24'],
+  rumble:['/sounds/panther_growl_1.mp3?v=24']
 };
-var ALL_SOUND_URLS=['/sounds/panther_growl_1.mp3?v=23','/sounds/panther_growl_2.mp3?v=23'];
+var ALL_SOUND_URLS=['/sounds/panther_growl_1.mp3?v=24','/sounds/panther_growl_2.mp3?v=24'];
 var audioCtx=null;
 var rawAudio={};
 var decodedAudio={};
@@ -369,7 +369,7 @@ var shoulderLiftL=0,shoulderLiftR=0; /* alternating shoulder-blade glide while c
 
 /* ---------------- 35-Clip Mocap/Keyframe Library & Seamless Cross-Fade Blender ---------------- */
 var CLIP_LIB=null;
-fetch('/forms/panther_clips.json?v=23').then(function(r){if(!r.ok)throw new Error('clips '+r.status);return r.json()}).then(function(j){
+fetch('/forms/panther_clips.json?v=24').then(function(r){if(!r.ok)throw new Error('clips '+r.status);return r.json()}).then(function(j){
   CLIP_LIB=j&&j.clips?j.clips:null;
 }).catch(function(){});
 
@@ -1150,14 +1150,28 @@ function startTurnAround(newDir,resumeState,force){
   enter('turn');
 }
 
-var meadow={phase:'drop',t:0,dur:0.8,x0:0,y0:0,x1:0,y1:0,fromYaw:0,toYaw:0};
+var meadow={phase:'drop',t:0,dur:0.8,x0:0,y0:0,x1:0,y1:0,fromYaw:0,toYaw:0,anchored:false,lx:0,ly:-0.90,lz:0.95,lx0:0,lz0:0.95,lx1:0.25,lz1:-1.15,localYaw:Math.PI*0.5,loungeLie:true};
+function syncMeadowAnchor(){
+  if(!meadow.anchored)return false;
+  var mp=window.__meadowProject&&window.__meadowProject(meadow.lx,meadow.ly,meadow.lz);
+  if(!mp)return false;
+  px=mp.x;py=mp.y;ground=py;
+  depthZ=mp.depth;
+  pose.yaw=meadow.localYaw+(mp.dragYaw||0)+(mp.swayYaw||0);
+  return true;
+}
 function startMeadowRoam(){
   introStep=6;
   meadow.phase='drop';
-  meadow.t=0;meadow.dur=0.75;
+  meadow.anchored=false;
+  meadow.t=0;meadow.dur=0.72;
   meadow.x0=px;meadow.y0=py;
-  meadow.x1=clamp(W*0.46,scale,W-scale);
-  meadow.y1=H*0.80;
+  var mpStart=window.__meadowProject&&window.__meadowProject(-0.15,-0.90,-0.45);
+  meadow.x1=mpStart?mpStart.x:clamp(W*0.46,scale,W-scale);
+  meadow.y1=mpStart?mpStart.y:H*0.80;
+  meadow.lx0=-0.15;meadow.lz0=-0.45;
+  meadow.lx1=0.25;meadow.lz1=-1.75;
+  meadow.loungeLie=Math.random()<0.6;
   enter('meadow');
 }
 var tree={phase:'drop',t:0,dur:0.7,x0:0,y0:0,baseX:0,baseY:0,forkX:0,forkY:0,branchX:0,branchY:0,branchIdx:0,loungeSit:true,trunkPts:null,branchPts:null};
@@ -1427,68 +1441,112 @@ function updateBehavior(dt){
     return;
   }
 
-  /* ---------- /contact/ 3D MEADOW DEPTH ROAMING ---------- */
+  /* ---------- /contact/ 3D MEADOW LIVE ANCHORED ROAMING & ORBIT PARENTING ---------- */
   if(state==='meadow'){
     meadow.t+=dt;
     var mu=clamp(meadow.t/Math.max(0.1,meadow.dur),0,1);
     if(meadow.phase==='drop'){
       setTailMood('play');
       allowLowFeet=true;
+      pose.rear*=Math.max(0,1-dt*14);pose.sit*=Math.max(0,1-dt*14);pose.lie*=Math.max(0,1-dt*14);
       var sdu=smoothstep(mu);
-      px=lerp(meadow.x0,meadow.x1,sdu);
-      py=lerp(meadow.y0,meadow.y1,sdu)-Math.sin(mu*Math.PI)*36;
+      /* Track live landing target in case Meadow is already moving/orbiting while jumping down! */
+      var mpLand=window.__meadowProject&&window.__meadowProject(meadow.lx0,meadow.ly,meadow.lz0);
+      var lxT=mpLand?mpLand.x:meadow.x1,lyT=mpLand?mpLand.y:meadow.y1;
+      px=lerp(meadow.x0,lxT,sdu);
+      py=lerp(meadow.y0,lyT,sdu)-Math.sin(mu*Math.PI)*38;
       ground=py;
-      depthZ=lerp(0.0,0.06,sdu);
+      depthZ=lerp(0.0,mpLand?mpLand.depth:0.18,sdu);
       pose.pitch=Math.sin(mu*Math.PI)*-0.28;
-      pose.spineArch=Math.sin(mu*Math.PI)*0.12;
+      pose.spineArch=Math.sin(mu*Math.PI)*0.18;
       setFeetLeap(mu);
-      if(mu>=1){meadow.phase='turn_in';meadow.t=0;meadow.dur=0.95;meadow.fromYaw=pose.yaw;meadow.toYaw=Math.PI*0.5;}
+      if(mu>=1){
+        /* Place live 3D Meadow anchor right at touchdown! */
+        meadow.anchored=true;
+        meadow.lx=meadow.lx0;meadow.lz=meadow.lz0;
+        var mp0=window.__meadowProject&&window.__meadowProject(meadow.lx,meadow.ly,meadow.lz);
+        var curOrbit=(mp0?((mp0.dragYaw||0)+(mp0.swayYaw||0)):0);
+        meadow.fromYaw=wrapAng(pose.yaw-curOrbit);
+        meadow.toYaw=Math.PI*0.5;
+        meadow.localYaw=meadow.fromYaw;
+        meadow.phase='turn_in';meadow.t=0;meadow.dur=0.90;
+        triggerLandImpulse(0.75);
+        spawnPawWake(px,py,0,0,7,0.45);
+      }
       return;
     }
     if(meadow.phase==='turn_in'){
       setTailMood('play');
+      pose.rear*=Math.max(0,1-dt*12);pose.sit*=Math.max(0,1-dt*12);pose.lie*=Math.max(0,1-dt*12);
       var tu=smoothstep(mu);
-      pose.yaw=lerp(meadow.fromYaw,meadow.toYaw,tu);
+      meadow.localYaw=lerp(meadow.fromYaw,meadow.toYaw,tu);
+      pose.pitch*=Math.max(0,1-dt*10);
       pose.spineCurve=Math.sin(mu*Math.PI)*0.88*(meadow.toYaw>=meadow.fromYaw?1:-1);
       pose.headYaw=Math.sin(mu*Math.PI)*0.45*(meadow.toYaw>=meadow.fromYaw?1:-1);
       setFeetPivot(meadow.t,false);
-      py=ground;
-      if(mu>=1){meadow.phase='walk_deep';meadow.t=0;meadow.dur=3.1;pose.spineCurve=0;pose.headYaw=0;}
+      syncMeadowAnchor();
+      if(mu>=1){meadow.phase='walk_deep';meadow.t=0;meadow.dur=3.0;pose.spineCurve=0;pose.headYaw=0;}
       return;
     }
     if(meadow.phase==='walk_deep'){
       setTailMood('stalk');
+      pose.rear*=Math.max(0,1-dt*12);pose.sit*=Math.max(0,1-dt*12);pose.lie*=Math.max(0,1-dt*12);
       var wu=smoothstep(mu);
-      depthZ=lerp(0.06,0.82,wu);
-      px=lerp(meadow.x1,W*0.52,wu);
-      py=lerp(H*0.80,H*0.58,wu);
-      ground=py;
-      pose.yaw=Math.PI*0.5+Math.sin(meadow.t*1.2)*0.12;
-      gait(dt,true,0.86);
-      if(mu>=1){meadow.phase='turn_out';meadow.t=0;meadow.dur=1.15;meadow.fromYaw=pose.yaw;meadow.toYaw=-Math.PI*0.5;}
+      meadow.lx=lerp(meadow.lx0,meadow.lx1,wu)+Math.sin(wu*Math.PI)*0.22;
+      meadow.lz=lerp(meadow.lz0,meadow.lz1,wu);
+      meadow.localYaw=Math.PI*0.5+Math.sin(meadow.t*1.2)*0.12;
+      gait(dt,true,0.88);
+      syncMeadowAnchor();
+      if(mu>=1){meadow.phase='lounge_meadow';meadow.t=0;meadow.dur=3.8;meadow.fromYaw=meadow.localYaw;}
+      return;
+    }
+    if(meadow.phase==='lounge_meadow'){
+      /* Relaxed feline lounge / survey cycle anchored in the Meadow — stays locked on its spot if orbited! */
+      setTailMood('idle');
+      var lk=smoothstep(Math.min(1,meadow.t/0.75))*(meadow.t>meadow.dur-0.60?smoothstep((meadow.dur-meadow.t)/0.60):1);
+      meadow.localYaw=lerp(meadow.fromYaw,YAW_R,smoothstep(Math.min(1,meadow.t/0.85)));
+      pose.pitch*=0.85;pose.walkSway*=0.85;
+      if(meadow.loungeLie){
+        pose.lie=lk;pose.sit*=0.85;
+        pose.rootY=lerp(0.77,0.32,lk);
+        pose.spineCurve+=(0.36*lk-pose.spineCurve)*Math.min(1,dt*5);
+        pose.spineArch+=(-0.08*lk-pose.spineArch)*Math.min(1,dt*5);
+        if(lk>0.2)setFeetLie(lk);else setFeetStand(0.20);
+      }else{
+        pose.sit=lk;pose.lie*=0.85;
+        pose.rootY=lerp(0.77,0.52,lk);
+        if(lk>0.2)setFeetSit();else setFeetStand(0.20);
+      }
+      pose.headYaw=Math.sin(meadow.t*1.05)*0.36*lk;
+      pose.headPitch=Math.sin(meadow.t*0.8)*0.08*lk;
+      syncMeadowAnchor();
+      if(mu>=1){meadow.phase='turn_out';meadow.t=0;meadow.dur=1.05;meadow.fromYaw=meadow.localYaw;meadow.toYaw=-Math.PI*0.5;}
       return;
     }
     if(meadow.phase==='turn_out'){
       setTailMood('play');
+      pose.lie*=Math.max(0,1-dt*10);pose.sit*=Math.max(0,1-dt*10);
       var ou=smoothstep(mu);
-      pose.yaw=lerp(meadow.fromYaw,meadow.toYaw,ou);
+      meadow.localYaw=lerp(meadow.fromYaw,meadow.toYaw,ou);
       pose.spineCurve=-Math.sin(mu*Math.PI)*0.94;
       pose.headYaw=-Math.sin(mu*Math.PI)*0.48;
       setFeetPivot(meadow.t,false);
-      py=ground;
-      if(mu>=1){meadow.phase='sprint_back';meadow.t=0;meadow.dur=1.45;pose.spineCurve=0;pose.headYaw=0;}
+      syncMeadowAnchor();
+      if(mu>=1){meadow.phase='sprint_back';meadow.t=0;meadow.dur=1.40;pose.spineCurve=0;pose.headYaw=0;}
       return;
     }
     if(meadow.phase==='sprint_back'){
       setTailMood('play');
+      pose.lie*=Math.max(0,1-dt*12);pose.sit*=Math.max(0,1-dt*12);pose.rear*=Math.max(0,1-dt*12);
       var bu=smoothstep(mu);
-      depthZ=lerp(0.82,0.04,bu);
-      px=lerp(W*0.52,W*0.42,bu);
-      py=lerp(H*0.58,H*0.80,bu);
-      ground=py;
-      pose.yaw=-Math.PI*0.5+Math.sin(meadow.t*2.4)*0.10;
-      gait(dt,true,1.90);
+      meadow.lx=lerp(meadow.lx1,meadow.lx0-0.12,bu);
+      meadow.lz=lerp(meadow.lz1,meadow.lz0+0.12,bu);
+      meadow.localYaw=-Math.PI*0.5+Math.sin(meadow.t*2.4)*0.10;
+      gait(dt,true,1.88);
+      syncMeadowAnchor();
       if(mu>=1){
+        /* Disconnect Meadow 3D anchor cleanly at live projected (px,py) and leap back to foreground HTML perches! */
+        meadow.anchored=false;
         depthZ=0;
         headingDir=1;
         pose.yaw=YAW_R;
@@ -2310,7 +2368,7 @@ function triggerRandomReaction(cx,forcedName){
   return reactName;
 }
 addEventListener('pointerdown',function(e){
-  if(e.button||state==='tree')return;
+  if(e.button||state==='tree'||state==='meadow')return;
   var t=e.target;
   if(t&&t.closest&&t.closest('a,button,input,textarea,select,label,summary'))return;
   if(!hitPanther(e.clientX,e.clientY))return;
@@ -2378,7 +2436,7 @@ function frame(now){
       boneGroundPt(B.FNp,   0.46)
     ];
   }
-  window.__pantherMeadow={active:state==='meadow',nx:(px/Math.max(1,W))*2-1,depthZ:depthZ,speed:clamp(spd,0,2.5),px:px,py:py,spheres:mSpheres};
+  window.__pantherMeadow={active:state==='meadow',anchored:state==='meadow'&&meadow.anchored,localAnchor:(state==='meadow'&&meadow.anchored)?{lx:meadow.lx,ly:meadow.ly,lz:meadow.lz,localYaw:meadow.localYaw}:null,nx:(px/Math.max(1,W))*2-1,depthZ:depthZ,speed:clamp(spd,0,2.5),px:px,py:py,spheres:mSpheres};
   var tRustle=(state==='tree'&&(tree.phase==='climb_trunk'||tree.phase==='climb_branch'||tree.phase==='lounge'||tree.phase==='descend'))?(tree.phase==='lounge'?0.45:1.0):0;
   window.__pantherTree={active:tRustle>0,tx:(px/Math.max(1,W))*2-1,ty:1-(py/Math.max(1,H))*2,rustle:tRustle,phase:state==='tree'?tree.phase:null};
   gl.clearColor(0,0,0,0);gl.clearDepth(1.0);
@@ -2430,7 +2488,7 @@ var api={
       yaw:pose.yaw,pitch:pose.pitch,rootY:pose.rootY,
       lie:pose.lie,sit:pose.sit,rear:pose.rear,jaw:pose.jaw,
       spineArch:pose.spineArch,spineCurve:pose.spineCurve,
-      depthZ:depthZ,meadowPhase:state==='meadow'?meadow.phase:null,treePhase:state==='tree'?tree.phase:null,
+      depthZ:depthZ,meadowPhase:state==='meadow'?meadow.phase:null,meadowAnchored:state==='meadow'&&meadow.anchored,treePhase:state==='tree'?tree.phase:null,
       clipCount:CLIP_LIB?Object.keys(CLIP_LIB).length:0,activeClip:clipPlayer.active?clipPlayer.name:null,
       nb:NB,count:COUNT,total:TOTAL,page:document.body.dataset.page
     };
