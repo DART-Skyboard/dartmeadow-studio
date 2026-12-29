@@ -204,7 +204,7 @@ gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
 gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
 
 /* Fetch binary cloud (v12: full 3D muscular breadth, 38-bone dense spine, seamless solid-shell & kink-free tail) */
-var binUrl='/forms/panther.bin?v=20';
+var binUrl='/forms/panther.bin?v=21';
 fetch(binUrl).then(function(r){if(!r.ok)throw new Error('panther.bin '+r.status);return r.arrayBuffer()}).then(function(buf){
   var dv=new DataView(buf);
   var magic=dv.getUint32(0,true);
@@ -236,11 +236,11 @@ fetch(binUrl).then(function(r){if(!r.ok)throw new Error('panther.bin '+r.status)
 
 /* ---------------- Real Big-Cat Audio Engine (preloaded real recordings via Web Audio + HTMLAudio fallback) ---------------- */
 var SOUND_FILES={
-  growl:['/sounds/panther_growl_1.mp3?v=20','/sounds/panther_growl_2.mp3?v=20'],
-  snarl:['/sounds/panther_growl_2.mp3?v=20'],
-  rumble:['/sounds/panther_growl_1.mp3?v=20']
+  growl:['/sounds/panther_growl_1.mp3?v=21','/sounds/panther_growl_2.mp3?v=21'],
+  snarl:['/sounds/panther_growl_2.mp3?v=21'],
+  rumble:['/sounds/panther_growl_1.mp3?v=21']
 };
-var ALL_SOUND_URLS=['/sounds/panther_growl_1.mp3?v=20','/sounds/panther_growl_2.mp3?v=20'];
+var ALL_SOUND_URLS=['/sounds/panther_growl_1.mp3?v=21','/sounds/panther_growl_2.mp3?v=21'];
 var audioCtx=null;
 var rawAudio={};
 var decodedAudio={};
@@ -363,7 +363,7 @@ var shoulderLiftL=0,shoulderLiftR=0; /* alternating shoulder-blade glide while c
 
 /* ---------------- 35-Clip Mocap/Keyframe Library & Seamless Cross-Fade Blender ---------------- */
 var CLIP_LIB=null;
-fetch('/forms/panther_clips.json?v=20').then(function(r){if(!r.ok)throw new Error('clips '+r.status);return r.json()}).then(function(j){
+fetch('/forms/panther_clips.json?v=21').then(function(r){if(!r.ok)throw new Error('clips '+r.status);return r.json()}).then(function(j){
   CLIP_LIB=j&&j.clips?j.clips:null;
 }).catch(function(){});
 
@@ -808,16 +808,19 @@ function setFeetCoil(){
   lerpFeet([[0.64,0.04],[0.46,0.04],[-0.68,0.04],[-0.54,0.04]],0.22);
 }
 function setFeetLeap(u){
-  var reach=smoothstep(u);
-  var fx1=lerp(0.94, 0.84, reach);
-  var fy1=lerp(0.20, 0.02, reach);
-  var fx2=lerp(0.68, 0.58, reach);
-  var fy2=lerp(0.14, 0.02, reach);
-  var rx1=lerp(-1.08, -0.86, Math.max(0,(u-0.55)/0.45));
-  var ry1=lerp(0.16, 0.03, Math.max(0,(u-0.55)/0.45));
-  var rx2=lerp(-0.90, -0.68, Math.max(0,(u-0.55)/0.45));
-  var ry2=lerp(0.12, 0.04, Math.max(0,(u-0.55)/0.45));
-  lerpFeet([[fx1,fy1],[fx2,fy2],[rx1,ry1],[rx2,ry2]],0.30,[0,0,0,0]);
+  /* Softened front-leg extension (no chest over-stretch) + staggered forepaw-then-hindpaw touchdown out of the air */
+  var r1=smoothstep(clamp(u*1.15,0,1));
+  var r2=smoothstep(clamp((u-0.10)*1.12,0,1));
+  var rH=smoothstep(clamp((u-0.58)/0.42,0,1));
+  var fx1=lerp(0.82, 0.78, r1);
+  var fy1=lerp(0.18, 0.01, r1);
+  var fx2=lerp(0.60, 0.50, r2);
+  var fy2=lerp(0.15, 0.02, r2);
+  var rx1=lerp(-0.98, -0.86, rH);
+  var ry1=lerp(0.16, 0.03, rH);
+  var rx2=lerp(-0.82, -0.66, rH);
+  var ry2=lerp(0.13, 0.04, rH);
+  lerpFeet([[fx1,fy1],[fx2,fy2],[rx1,ry1],[rx2,ry2]],0.32,[0,0,0,0]);
 }
 function setFeetPivot(t,tight){
   var stepAmp=tight?0.08:0.12;
@@ -1493,7 +1496,8 @@ function updateBehavior(dt){
       px=lerp(tree.x0,tree.baseX,su);
       py=lerp(tree.y0,tree.baseY,su);
       ground=py;
-      depthZ=lerp(0.12,0.52,su);
+      depthZ=lerp(0.15,1.48,su);
+      pose.pitch+=(0-pose.pitch)*Math.min(1,dt*10);
       headingDir=tree.baseX>=tree.x0?1:-1;
       pose.yaw=headingYaw(headingDir);
       gait(dt,true,1.80);
@@ -1506,10 +1510,10 @@ function updateBehavior(dt){
       var tpLive=window.__studioTreeProject&&window.__studioTreeProject();
       var trPts=(tpLive&&tpLive.trunk)?tpLive.trunk:tree.trunkPts;
       var cPt=sampleTreePoly(trPts,su);
-      px=cPt.sx;
+      px=cPt.sx-cPt.rPx*0.12;
       py=cPt.sy;
       ground=py;
-      depthZ=lerp(0.50,0.46,su);
+      depthZ=lerp(1.48,1.58,su);
       /* Face INTO the trunk (+PI/2) so viewer sees the panther's BACK vertically, belly pressed to trunk,
          front & hind arms gripping left and right edges of the exact trunk collision cylinder! */
       pose.yaw+=wrapAng(Math.PI*0.5-pose.yaw)*Math.min(1,dt*10);
@@ -1536,9 +1540,9 @@ function updateBehavior(dt){
       var brPts=(tpLiveB&&tpLiveB.branches)?tpLiveB.branches[tree.branchIdx]:tree.branchPts;
       var bPt=sampleTreePoly(brPts,su);
       px=bPt.sx;
-      py=bPt.sy;
+      py=bPt.sy-bPt.rPx*0.32;
       ground=py;
-      depthZ=lerp(0.46,0.42,su);
+      depthZ=lerp(1.58,1.45,su);
       headingDir=tree.branchX<tree.forkX?-1:1;
       pose.yaw+=wrapAng(headingYaw(headingDir)-pose.yaw)*Math.min(1,dt*6);
       pose.pitch=lerp(0.45,0.08,su);
@@ -1550,7 +1554,7 @@ function updateBehavior(dt){
     if(tree.phase==='lounge'){
       setTailMood('idle');
       px=tree.branchX;py=tree.branchY;ground=py;
-      depthZ=0.44;
+      depthZ=1.45;
       /* Face back toward the /studio/ text while surveying from the branch! */
       headingDir=-1;
       pose.yaw+=wrapAng(headingYaw(headingDir)-pose.yaw)*Math.min(1,dt*4.5);
@@ -1577,7 +1581,7 @@ function updateBehavior(dt){
       px=lerp(tree.x0,tree.baseX-40,su);
       py=lerp(tree.y0,tree.baseY,su)-Math.sin(tu*Math.PI)*42;
       ground=py;
-      depthZ=lerp(0.44,0.48,su);
+      depthZ=lerp(1.45,1.38,su);
       headingDir=-1;
       pose.yaw=headingYaw(-1);
       pose.pitch=-0.38*Math.sin(tu*Math.PI);
@@ -1591,7 +1595,8 @@ function updateBehavior(dt){
       px=lerp(tree.x0,targetX,su);
       py=lerp(tree.y0,H*0.82,su);
       ground=py;
-      depthZ=lerp(0.48,0.0,su);
+      depthZ=lerp(1.38,0.0,su);
+      pose.pitch+=(0-pose.pitch)*Math.min(1,dt*10);
       headingDir=-1;
       pose.yaw=headingYaw(-1);
       gait(dt,true,1.95);
@@ -1871,8 +1876,17 @@ function updateBehavior(dt){
       if(u>=1){
         trans.phase='move';
         trans.t=0;
-        var dist=Math.hypot(trans.landX-trans.takeoffX,trans.landY-trans.takeoffY);
-        trans.dur=clamp(dist/(scale*3.6),0.52,0.82);
+        /* True Earth-gravity ballistic solver (9.81 m/s^2 scaled to 0.68m panther shoulder height -> ~14.4*scale px/s^2) */
+        var gPx=Math.max(950,scale*14.4);
+        var topY=Math.min(trans.takeoffY,trans.landY)-Math.max(24,trans.arcH*0.72);
+        var hUp=Math.max(8,trans.takeoffY-topY);
+        var hDown=Math.max(8,trans.landY-topY);
+        var tUp=Math.sqrt(2*hUp/gPx);
+        var tDown=Math.sqrt(2*hDown/gPx);
+        trans.gPx=gPx;
+        trans.vy0=-Math.sqrt(2*gPx*hUp);
+        trans.dur=clamp(tUp+tDown,0.28,0.72);
+        spawnPawWake(px,py,-headingDir*40,0,5,0.40);
       }
       return;
     }
@@ -1920,18 +1934,21 @@ function updateBehavior(dt){
         ],0.34,[0,0,0,0]);
       }else{
         setTailMood('play');
+        /* Exact ballistic parabola: constant horizontal velocity + real Earth gravity acceleration all the way to impact! */
+        var tEl=trans.t;
+        var gPx=trans.gPx||Math.max(950,scale*14.4);
+        var vy0=(trans.vy0!==undefined)?trans.vy0:-Math.sqrt(2*gPx*Math.max(12,trans.arcH));
         px=lerp(trans.takeoffX,trans.landX,u);
-        var baseY=lerp(trans.takeoffY,trans.landY,u);
-        var arc=4*u*(1-u)*trans.arcH;
-        py=baseY-arc;
+        py=trans.takeoffY+vy0*tEl+0.5*gPx*tEl*tEl;
+        if(u>=0.98)py=lerp(py,trans.landY,(u-0.98)/0.02);
         ground=py;
-        var vx=Math.max(40,Math.abs(trans.landX-trans.takeoffX));
-        var vy=(trans.landY-trans.takeoffY)-4*(1-2*u)*trans.arcH;
-        pose.pitch=clamp(-Math.atan2(vy,vx)*0.64,-0.40,0.40);
+        var vxReal=Math.max(60,Math.abs(trans.landX-trans.takeoffX)/Math.max(0.15,trans.dur));
+        var vyReal=vy0+gPx*tEl;
+        trans.impactVy=vyReal;
+        pose.pitch=clamp(-Math.atan2(vyReal,vxReal)*0.56,-0.38,0.38);
         pose.spineCurve*=0.82;
         pose.rootY=0.75;
-        /* Fluid spinal extension at launch/apex and soft tuck before landing */
-        pose.spineArch=Math.sin(u*Math.PI)*-0.18+Math.max(0,u-0.65)*0.32;
+        pose.spineArch=Math.sin(u*Math.PI)*-0.15+Math.max(0,u-0.68)*0.30;
         pose.headPitch=-pose.pitch*0.35;
         setFeetLeap(u);
       }
@@ -1954,7 +1971,7 @@ function updateBehavior(dt){
     }
 
     if(trans.phase==='land'){
-      if(trans.t<=dt*1.5){triggerLandImpulse(0.55);spawnPawWake(px,py,0,0,9,0.52);}
+      if(trans.t<=dt*1.5){var imp=clamp((trans.impactVy||320)/(scale*4.4),0.45,1.25);triggerLandImpulse(imp);spawnPawWake(px,py,0,0,Math.round(7+imp*6),0.45+imp*0.18);}
       setTailMood('idle');
       var lu=clamp(u,0,1);
       var dip=Math.sin(lu*Math.PI);
