@@ -204,7 +204,7 @@ gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
 gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
 
 /* Fetch binary cloud (v12: full 3D muscular breadth, 38-bone dense spine, seamless solid-shell & kink-free tail) */
-var binUrl='/forms/panther.bin?v=15';
+var binUrl='/forms/panther.bin?v=16';
 fetch(binUrl).then(function(r){if(!r.ok)throw new Error('panther.bin '+r.status);return r.arrayBuffer()}).then(function(buf){
   var dv=new DataView(buf);
   var magic=dv.getUint32(0,true);
@@ -236,11 +236,11 @@ fetch(binUrl).then(function(r){if(!r.ok)throw new Error('panther.bin '+r.status)
 
 /* ---------------- Real Big-Cat Audio Engine (preloaded real recordings via Web Audio + HTMLAudio fallback) ---------------- */
 var SOUND_FILES={
-  growl:['/sounds/panther_growl_1.mp3?v=15','/sounds/panther_growl_2.mp3?v=15','/sounds/panther_growl_3.mp3?v=15'],
-  snarl:['/sounds/panther_growl_3.mp3?v=15','/sounds/panther_growl_1.mp3?v=15'],
-  rumble:['/sounds/panther_growl_2.mp3?v=15','/sounds/panther_growl_1.mp3?v=15']
+  growl:['/sounds/panther_growl_1.mp3?v=16','/sounds/panther_growl_2.mp3?v=16'],
+  snarl:['/sounds/panther_growl_2.mp3?v=16'],
+  rumble:['/sounds/panther_growl_1.mp3?v=16']
 };
-var ALL_SOUND_URLS=['/sounds/panther_growl_1.mp3?v=15','/sounds/panther_growl_2.mp3?v=15','/sounds/panther_growl_3.mp3?v=15'];
+var ALL_SOUND_URLS=['/sounds/panther_growl_1.mp3?v=16','/sounds/panther_growl_2.mp3?v=16'];
 var audioCtx=null;
 var rawAudio={};
 var decodedAudio={};
@@ -363,7 +363,7 @@ var shoulderLiftL=0,shoulderLiftR=0; /* alternating shoulder-blade glide while c
 
 /* ---------------- 35-Clip Mocap/Keyframe Library & Seamless Cross-Fade Blender ---------------- */
 var CLIP_LIB=null;
-fetch('/forms/panther_clips.json?v=15').then(function(r){if(!r.ok)throw new Error('clips '+r.status);return r.json()}).then(function(j){
+fetch('/forms/panther_clips.json?v=16').then(function(r){if(!r.ok)throw new Error('clips '+r.status);return r.json()}).then(function(j){
   CLIP_LIB=j&&j.clips?j.clips:null;
 }).catch(function(){});
 
@@ -732,11 +732,12 @@ function setFeetStretch(){
   lerpFeet([[1.08,0.034],[0.88,0.036],[-0.96,0.04],[-0.68,0.04]],0.16);
 }
 function setFeetHindReach(t){
-  var flexA=Math.sin(t*4.5)*0.06;
-  var flexB=Math.sin(t*4.5+2.1)*0.06;
+  var flexA=Math.sin(t*4.2)*0.07;
+  var flexB=Math.sin(t*4.2+2.0)*0.07;
+  /* Front paws extend cleanly forward-and-upward in front of the chest with natural downward/caudal elbows (no shoulder twist!) */
   lerpFeet([
-    [0.38+Math.sin(t*2.4)*0.05, 1.36+flexA],
-    [0.20+Math.cos(t*2.4)*0.05, 1.28+flexB],
+    [0.88+Math.sin(t*2.4)*0.06, 1.18+flexA],
+    [0.72+Math.cos(t*2.4)*0.06, 1.06+flexB],
     [-0.58, 0.04],
     [-0.40, 0.04]
   ],0.22,[0,0,0,0]);
@@ -1018,6 +1019,7 @@ var curveDir=1;
 var visitsOnPerch=0;
 
 /* Real 3D curl-and-step U-turn state (eliminates ALL instant mirror flips!) */
+var turnCooldown=0;
 var turn={
   active:false,
   t:0,dur:1.10,
@@ -1028,7 +1030,8 @@ var turn={
   resumeState:'perch'
 };
 
-function startTurnAround(newDir,resumeState){
+function startTurnAround(newDir,resumeState,force){
+  if(!force&&turnCooldown>0&&resumeState==='perch'){return false;}
   var targetDir=newDir>=0?1:-1;
   var fromYaw=pose.yaw;
   var toYaw=headingYaw(targetDir);
@@ -1214,6 +1217,7 @@ function pickPerchAction(forced){
   if(!chosen){
     var pool=PERCH_ACTIONS.filter(function(a){
       if(a===lastAction)return false;
+      if(a==='stalk_turn'&&turnCooldown>0)return false;
       if(a==='prowl'&&curPerch&&curPerch.width<scale*0.95)return false;
       return true;
     });
@@ -1238,8 +1242,9 @@ function pickPerchAction(forced){
   }else if(action==='lie'){
     actionDur=3.4+Math.random()*1.8;
   }else if(action==='stalk_turn'){
-    startTurnAround(-headingDir,'perch');
-    return;
+    action='sniff';
+    actionDur=2.2;
+    if(startTurnAround(-headingDir,'perch',true)!==false)return;
   }else if(action==='curve'){
     curveDir=Math.random()<0.5?1:-1;
     actionDur=2.6;
@@ -1277,6 +1282,7 @@ function updateBehavior(dt){
   }
   placeScale();
   stateT+=dt;
+  if(turnCooldown>0)turnCooldown=Math.max(0,turnCooldown-dt);
   allowLowFeet=false;
   if(state!=='turn'&&state!=='react')turnWave.active=false;
 
@@ -1404,6 +1410,7 @@ function updateBehavior(dt){
     if(u>=1){
       turn.active=false;
       turnWave.active=false;
+      turnCooldown=5.5;
       headingDir=turn.targetDir;
       pose.yaw=headingYaw(headingDir);
       pose.spineCurve=0;
@@ -1452,8 +1459,8 @@ function updateBehavior(dt){
       pose.ear=-0.12;
       var swat=Math.sin(k*14)*0.16*rEnv;
       lerpFeet([
-        [0.42+swat, 1.34*rEnv+0.04*(1-rEnv)],
-        [0.22-swat*0.5, 1.22*rEnv+0.04*(1-rEnv)],
+        [0.92+swat, 1.16*rEnv+0.04*(1-rEnv)],
+        [0.74-swat*0.5, 1.04*rEnv+0.04*(1-rEnv)],
         [-0.56, 0.04],
         [-0.38, 0.04]
       ],0.26,[0,0,0,0]);
@@ -1751,9 +1758,14 @@ function updateBehavior(dt){
     if(Math.abs(pdx)>5){
       var wantDirP=pdx>0?1:-1;
       if(wantDirP!==headingDir){
-        startTurnAround(wantDirP,'perch');
-        return;
-      }
+        if(turnCooldown<=0){
+          startTurnAround(wantDirP,'perch');
+          return;
+        }
+        prowlTargetX=px;
+        setFeetStand(0.20);
+        pose.walkSway*=0.85;
+      }else
       px+=Math.sign(pdx)*Math.min(Math.abs(pdx),scale*0.86*dt);
       gait(dt,true,0.92);
     }else{
@@ -1783,9 +1795,10 @@ function updateBehavior(dt){
     pose.yaw+=wrapAng(headingYaw(headingDir)-pose.yaw)*Math.min(1,dt*5);
     if(lk>0.2)setFeetLie(lk);else setFeetStand(0.20);
   }else if(action==='stalk_turn'){
-    setTailMood('stalk');
-    startTurnAround(-headingDir,'perch');
-    return;
+    /* Safeguard: never re-trigger turn from perch; transition cleanly to sniff */
+    action='sniff';
+    actionDur=2.0;
+    stateT=0;
   }else if(action==='curve'){
     setTailMood('play');
     var cu=stateT/actionDur;
@@ -2037,7 +2050,7 @@ var api={
   },
   triggerTurnAround:function(dir){
     introStep=6;
-    startTurnAround(dir!==undefined?dir:-headingDir,'perch');
+    startTurnAround(dir!==undefined?dir:-headingDir,'perch',true);
     return true;
   },
   triggerLeapTo:function(idxOrLabel){

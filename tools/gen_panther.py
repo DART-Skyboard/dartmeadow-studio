@@ -18,10 +18,11 @@ Binary format:
     uint8  w             (1 byte, weight of b0 in [0..255])
     uint8  sz            (1 byte, size/feature: 0..255)
 """
-import os, struct, math
+import os, struct, math, subprocess
 import numpy as np
 from PIL import Image, ImageDraw
 from scipy.ndimage import distance_transform_edt, gaussian_filter, binary_closing
+from scipy.spatial import cKDTree
 
 SRC_PNG = "/home/box/agent-data/agents/5c66a4f3-22f0-4d2e-bcf2-427852431fd7/attachments/828a1b3c3e0b71c70b98c4b22c49b28930e7b79ed857adb6d276a0f88193f3d2.png"
 OUT_BIN = "/workspace/dartmeadow-studio/forms/panther.bin"
@@ -154,9 +155,29 @@ def segment_regions(fg, W, H):
     reg = np.zeros((H, W), dtype=np.uint8)
     reg[fg] = 1
 
-    tail_line = 0.47 + (u - 0.0) * 1.15
-    is_tail = fg & (u < 0.265) & (v > tail_line)
-    is_tail |= fg & (u < 0.20) & (v > 0.68)
+    # Exact polyline distance segmentation between Tail S-curve and Rear-Near leg (eliminates split/ghost tail!)
+    tail_poly = np.array([
+        [0.26, 0.80], [0.20, 0.72], [0.14, 0.61], [0.08, 0.53],
+        [0.02, 0.60], [0.06, 0.72], [0.14, 0.76]
+    ], dtype=np.float32)
+    rn_poly = np.array([
+        [0.30, 0.68], [0.22, 0.52], [0.14, 0.39], [0.06, 0.16], [0.07, 0.06]
+    ], dtype=np.float32)
+    def poly_dist(uu, vv, poly):
+        dmin = np.full_like(uu, 1e9, dtype=np.float32)
+        for i in range(len(poly) - 1):
+            ax, ay = poly[i]; bx, by = poly[i + 1]
+            dx, dy = bx - ax, by - ay
+            l2 = dx * dx + dy * dy + 1e-9
+            t = np.clip(((uu - ax) * dx + (vv - ay) * dy) / l2, 0.0, 1.0)
+            px = ax + t * dx; py = ay + t * dy
+            d2 = (uu - px) ** 2 + (vv - py) ** 2
+            dmin = np.minimum(dmin, d2)
+        return np.sqrt(dmin)
+    d_tail = poly_dist(u, v, tail_poly)
+    d_rn   = poly_dist(u, v, rn_poly)
+    # Any foreground pixel in the tail zone (u < 0.275, v > 0.44) closer to tail S-curve than to RN leg is 100% tail!
+    is_tail = fg & (u < 0.275) & (v > 0.44) & ((d_tail < d_rn * 0.98) | (v > 0.67))
     reg[is_tail] = 4
 
     rn_rf_split = 0.15 + 0.21 * np.clip(v / 0.60, 0, 1) ** 1.15
@@ -437,131 +458,104 @@ def generate():
     col[N_SURF:] *= 0.66
     sz[N_SURF:] = 0.54 + 0.26 * rng.rand(N_VOL)
 
-    # ---- Seamless Solid-Shell Bone Skinning Weight Transfer (38-bone dense spine rig) ----
-    shell_mask = binary_closing(fg, iterations=20) | fg
-    shell_f = shell_mask.astype(np.float32)
+    # ---- True Hidden Watertight 3D Solid-Shell Container + Blender 4.2.3 Automatic Bone Heat Weights ----
+    rest_npz = "/tmp/panther_rest_v16.npz"
+    shell_npz = "/tmp/panther_shell_weights_v16.npz"
+    np.savez(rest_npz, rest=rest)
+    blender_bin = "/home/box/apps/blender-4.2.3-linux-x64/blender"
+    heat_py = "/workspace/dartmeadow-studio/tools/blender_heat_weights.py"
+    print("Running Blender 4.2.3 headless Automatic Bone Heat Weighting (ARMATURE_AUTO) on watertight solid shell...")
+    subprocess.run(
+        [blender_bin, "--background", "--python", heat_py, "--", rest_npz, shell_npz],
+        check=True
+    )
+    sh_data = np.load(shell_npz)
 
-    W_raw = np.zeros((NB, H, W), dtype=np.float32)
-    fg_ys, fg_xs = np.where(fg)
-    fg_u = fg_xs / float(W - 1)
-    fg_v = 1.0 - fg_ys / float(H - 1)
-    fg_x, fg_y = uv_to_xy(fg_u, fg_v, aspect)
-    fg_xy = np.stack([fg_x, fg_y], axis=1)
-    fg_rid = reg[fg_ys, fg_xs]
+    n_main = len(x)
+    b0 = np.full(n_main, B["pelvis"], dtype=np.uint8)
+    b1 = np.full(n_main, B["pelvis"], dtype=np.uint8)
+    bw = np.ones(n_main, dtype=np.float32)
 
-    def assign_chain(mask_1d, chain):
-        if not mask_1d.any():
+    pts_3d = np.stack([x, y, z], axis=1).astype(np.float32)
+
+    def transfer_cage_weights(mask, rid_key, allowed_chain=None):
+        if not mask.any():
             return
-        cb0, cb1, cw = seg_weight_chain(fg_xy[mask_1d], chain, rest)
-        ys_m = fg_ys[mask_1d]
-        xs_m = fg_xs[mask_1d]
-        W_raw[cb0, ys_m, xs_m] += cw
-        W_raw[cb1, ys_m, xs_m] += (1.0 - cw)
+        sv = sh_data[f"pos_{rid_key}"]
+        sb0 = sh_data[f"b0_{rid_key}"]
+        sb1 = sh_data[f"b1_{rid_key}"]
+        sbw = sh_data[f"bw_{rid_key}"]
+        tree = cKDTree(sv)
+        k = min(8, len(sv))
+        dists, idxs = tree.query(pts_3d[mask], k=k)
+        if k == 1:
+            dists = dists[:, None]; idxs = idxs[:, None]
+        inv_w = 1.0 / ((dists + 0.004) ** 2)
+        inv_w /= inv_w.sum(axis=1, keepdims=True)
 
-    assign_chain(fg_rid == 1, SPINE_CHAIN)
-    assign_chain(fg_rid == 4, TAIL_CHAIN)
-    assign_chain(fg_rid == 5, FN_CHAIN)
-    assign_chain(fg_rid == 6, FF_CHAIN)
-    assign_chain(fg_rid == 7, RN_CHAIN)
-    assign_chain(fg_rid == 8, RF_CHAIN)
+        m_n = int(mask.sum())
+        acc = np.zeros((m_n, NB), dtype=np.float32)
+        rows = np.arange(m_n)[:, None]
+        np.add.at(acc, (rows, sb0[idxs]), inv_w * sbw[idxs])
+        np.add.at(acc, (rows, sb1[idxs]), inv_w * (1.0 - sbw[idxs]))
 
-    m_jaw_fg = fg_rid == 2
-    if m_jaw_fg.any():
-        W_raw[B["head"], fg_ys[m_jaw_fg], fg_xs[m_jaw_fg]] = 1.0
-    m_ear_fg = fg_rid == 3
-    if m_ear_fg.any():
-        W_raw[B["head"], fg_ys[m_ear_fg], fg_xs[m_ear_fg]] = 1.0
+        top2 = np.argpartition(acc, -2, axis=1)[:, -2:]
+        wa = acc[np.arange(m_n), top2[:, 0]]
+        wb = acc[np.arange(m_n), top2[:, 1]]
+        sw = wb > wa
+        ob0 = np.where(sw, top2[:, 1], top2[:, 0]).astype(np.uint8)
+        ob1 = np.where(sw, top2[:, 0], top2[:, 1]).astype(np.uint8)
+        ow0 = np.where(sw, wb, wa)
+        ow1 = np.where(sw, wa, wb)
+        obw = np.clip(ow0 / (ow0 + ow1 + 1e-6), 0.0, 1.0).astype(np.float32)
 
-    # Fill closed cutout gaps inside solid shell via nearest foreground pixel
-    gap = shell_mask & (~fg)
-    if gap.any():
-        _, (ny_idx, nx_idx) = distance_transform_edt(~fg, return_indices=True)
-        gy, gx = np.where(gap)
-        W_raw[:, gy, gx] = W_raw[:, ny_idx[gy, gx], nx_idx[gy, gx]]
+        # For 1D chains like Tail, guarantee strictly consecutive bone pairs so S-loops can never kink!
+        if allowed_chain is not None:
+            ord_map = {bid: i for i, bid in enumerate(allowed_chain)}
+            for j in range(m_n):
+                o0 = ord_map.get(int(ob0[j]), -99)
+                o1 = ord_map.get(int(ob1[j]), -99)
+                if abs(o0 - o1) > 1:
+                    ob1[j] = ob0[j]
+                    obw[j] = 1.0
 
-    # Strictly prevent front-leg bones from bleeding onto the central chest/ribcage wall!
-    # Keep chest/ribcage mass rock-solid on chest/rib1..3 while letting shoulder blades glide cleanly.
-    torso_m = (reg == 1)
-    front_leg_bones = [B["FNs"], B["FNu"], B["FNf"], B["FNp"], B["FFs"], B["FFu"], B["FFf"], B["FFp"]]
-    for fb in front_leg_bones:
-        W_raw[fb][torso_m] = 0.0
+        b0[mask] = ob0
+        b1[mask] = ob1
+        bw[mask] = obw
 
-    # Prevent curled tail tip (tail1..tail6) from bleeding onto rump/thigh during 2D shell diffusion
-    non_tail = (reg != 4)
-    for tb in [B["tail1"], B["tail2"], B["tail3"], B["tail4"], B["tail5"], B["tail6"]]:
-        W_raw[tb][non_tail] = 0.0
+    transfer_cage_weights(rid == 1, 1)
+    transfer_cage_weights(rid == 4, 4, allowed_chain=TAIL_CHAIN)
+    transfer_cage_weights(rid == 5, 5)
+    transfer_cage_weights(rid == 6, 6)
+    transfer_cage_weights(rid == 7, 7)
+    transfer_cage_weights(rid == 8, 8)
 
-    # Diffuse weights continuously across the closed solid shell:
-    # sigma=18 at shoulder/hip joins keeps limbs 100% seamless while preserving all 9 spine segments!
-    shell_blur_wide = gaussian_filter(shell_f, sigma=18.0) + 1e-6
-    shell_blur_mid  = gaussian_filter(shell_f, sigma=8.0) + 1e-6
-    W_wide = np.zeros_like(W_raw)
-    W_mid  = np.zeros_like(W_raw)
-    shell_blur_tight = gaussian_filter(shell_f, sigma=6.5) + 1e-6
-    front_leg_set = {B["FNs"], B["FNu"], B["FNf"], B["FNp"], B["FFs"], B["FFu"], B["FFf"], B["FFp"]}
-    for bi in range(NB):
-        if W_raw[bi].max() > 0:
-            if bi in front_leg_set:
-                # Tight socket falloff so front-leg motion NEVER pulls the central chest wall!
-                W_wide[bi] = gaussian_filter(W_raw[bi] * shell_f, sigma=6.5) / shell_blur_tight
-                W_mid[bi]  = gaussian_filter(W_raw[bi] * shell_f, sigma=4.5) / (gaussian_filter(shell_f, sigma=4.5) + 1e-6)
-            else:
-                W_wide[bi] = gaussian_filter(W_raw[bi] * shell_f, sigma=18.0) / shell_blur_wide
-                W_mid[bi]  = gaussian_filter(W_raw[bi] * shell_f, sigma=8.0) / shell_blur_mid
+    # ---- HARD MATHEMATICAL VERIFICATION AUDIT ----
+    tail_set = set(TAIL_CHAIN)
+    fn_set = set(FN_CHAIN)
+    ff_set = set(FF_CHAIN)
+    rn_set = set(RN_CHAIN)
+    rf_set = set(RF_CHAIN)
+    spine_set = set(SPINE_CHAIN)
 
-    t_join = np.clip((v - 0.30) / 0.16, 0.0, 1.0)
-    t_join = t_join * t_join * (3.0 - 2.0 * t_join)
-    is_tail_tip = (rid == 4) & (u < 0.21)
-    t_join = np.where(is_tail_tip, 0.0, t_join)
+    def check_branch(name, mask, allowed):
+        arr_allow = np.array(list(allowed), dtype=np.uint8)
+        bad = int((mask & (~np.isin(b0, arr_allow) | ~np.isin(b1, arr_allow))).sum())
+        print(f"AUDIT {name}: {int(mask.sum())} particles, out-of-branch bleed = {bad}")
+        assert bad == 0, f"{name} had {bad} out-of-branch bleed particles!"
 
-    w_raw_p  = W_raw[:, pyi, pxi]
-    w_mid_p  = W_mid[:, pyi, pxi]
-    w_wide_p = W_wide[:, pyi, pxi]
+    check_branch("Torso/Spine (rid=1)", rid == 1, spine_set)
+    check_branch("Tail (rid=4)",        rid == 4, tail_set)
+    check_branch("Front-Near (rid=5)",  rid == 5, fn_set)
+    check_branch("Front-Far (rid=6)",   rid == 6, ff_set)
+    check_branch("Rear-Near (rid=7)",   rid == 7, rn_set)
+    check_branch("Rear-Far (rid=8)",    rid == 8, rf_set)
 
-    w_p = (1.0 - t_join)[None, :] * (0.65 * w_raw_p + 0.35 * w_mid_p) + t_join[None, :] * w_wide_p
-
-    # C1-continuous zero-seam chest & shoulder-socket guard:
-    # Torso (rid==1) stays 100% smoothly on SPINE_CHAIN with ZERO front-leg bleed and ZERO horizontal step cutoff,
-    # while front legs (rid==5/6) smoothly blend from chest (100% at socket v=0.49) down into FNs/FFs!
-    is_central_chest = (rid == 1)
-    for fb in [B["FNs"], B["FNu"], B["FNf"], B["FNp"], B["FFs"], B["FFu"], B["FFf"], B["FFp"]]:
-        w_p[fb, is_central_chest] = 0.0
-
-    top2 = np.argpartition(w_p, -2, axis=0)[-2:, :]
-    w_a = w_p[top2[0], np.arange(n_main)]
-    w_b = w_p[top2[1], np.arange(n_main)]
-    swap = w_b > w_a
-    b0 = np.where(swap, top2[1], top2[0]).astype(np.uint8)
-    b1 = np.where(swap, top2[0], top2[1]).astype(np.uint8)
-    w0_val = np.where(swap, w_b, w_a)
-    w1_val = np.where(swap, w_a, w_b)
-    bw = np.clip(w0_val / (w0_val + w1_val + 1e-6), 0.0, 1.0).astype(np.float32)
-
-    # Tail (rid == 4): strictly consecutive 1D chain weights along [pelvis, tail0..tail6]
-    # with smooth S-curve overlap and zero cross-bleed across the S-loop or onto the rear thigh!
-    m4 = rid == 4
-    if m4.any():
-        txy = np.stack([x[m4], y[m4]], axis=1)
-        tb0, tb1, tbw = seg_weight_chain(txy, TAIL_CHAIN, rest)
-        b0[m4] = tb0
-        b1[m4] = tb1
-        bw[m4] = tbw
-        t_order = {bid: idx for idx, bid in enumerate(TAIL_CHAIN)}
-        bad = sum(1 for a, b in zip(tb0, tb1) if abs(t_order.get(int(a), -99) - t_order.get(int(b), -99)) > 1)
-        print(f"Tail weight check: {int(m4.sum())} particles, non-consecutive pairs = {bad}")
-    fl_ids = [B["FNs"], B["FNu"], B["FNf"], B["FNp"], B["FFs"], B["FFu"], B["FFf"], B["FFp"]]
-    cc_bleed = int((is_central_chest & (np.isin(b0, fl_ids) | np.isin(b1, fl_ids))).sum())
-    print(f"Chest-wall stability check: {int(is_central_chest.sum())} central chest/rib particles, front-leg bleed = {cc_bleed}")
-
-    # Also ensure non-tail rump/thigh particles never grab tail1..tail6
-    non_tail_p = (rid != 4)
-    tail_tip_ids = {B["tail1"], B["tail2"], B["tail3"], B["tail4"], B["tail5"], B["tail6"]}
-    bad_b0 = non_tail_p & np.isin(b0, list(tail_tip_ids))
-    bad_b1 = non_tail_p & np.isin(b1, list(tail_tip_ids))
-    if bad_b0.any():
-        b0[bad_b0] = B["pelvis"]
-    if bad_b1.any():
-        b1[bad_b1] = B["pelvis"]
+    # Verify zero non-tail particles carry tail0..tail6
+    tail_only = np.array([B[f"tail{i}"] for i in range(7)], dtype=np.uint8)
+    ghost_tail = int(((rid != 4) & (np.isin(b0, tail_only) | np.isin(b1, tail_only))).sum())
+    print(f"AUDIT Ghost-Tail Check: non-tail particles on tail bones = {ghost_tail}")
+    assert ghost_tail == 0, f"Ghost tail bleed = {ghost_tail}!"
 
     # Jaw crisp hinge
     m2 = rid == 2
