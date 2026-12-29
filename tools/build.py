@@ -96,12 +96,18 @@ PAGES={
 'projects/index.html':page('/projects/','Projects | DART Meadow Studio','Games, Blender tools, music and animation from DART Meadow Studio.','projects','board','''
 <section class="lead">
 <h1>Projects</h1>
-<p>A game you can play now, five free tools for Blender, and music and animation under the Dry Meadow name.</p>
+<p>Two games you can play now, five free tools for Blender, and music and animation under the Dry Meadow name.</p>
 </section>
 <section class="feature">
 <a href="/projects/journey-of-the-skyboard/">
 <img src="/img/hero.webp" width="1920" height="1080" alt="Ariel, a pilot with long black hair and dark flight clothes, sitting on a boulder in a red desert under a starry sky.">
 <div><h2>Journey of the Skyboard</h2><p>Zero-gravity flight game. Playable in the browser, still in development.</p></div>
+</a>
+</section>
+<section class="feature">
+<a href="/projects/panther-island/">
+<img src="/img/panther-roar.webp" width="1200" height="630" alt="A blue panther roaring in tall grass, with a beach, calm sea and rocky islets behind it.">
+<div><h2>Panther Island</h2><p>Run, climb and swim as a blue panther. Playable in the browser, still in development.</p></div>
 </a>
 </section>
 <section class="tools">
@@ -153,6 +159,36 @@ PAGES={
 <p>The game also builds on published research and open-source work. <a href="https://github.com/dartsolarpunk/dartmeadow-space/blob/main/CREDITS.md">Read the full sources</a>.</p>
 </section>'''),
 
+'projects/panther-island/index.html':page('/projects/panther-island/','Panther Island | DART Meadow Studio','A 3D game you play in the browser. Run, climb and swim as a blue panther on a living island.','game','tree','''
+<section class="lead">
+<h1>Panther Island</h1>
+<p>Run, climb and swim as a blue panther on a living island.</p>
+<div class="row"><a class="btn" href="https://dartsolarpunk.github.io/panther-island/">Play in your browser</a><a class="back" href="/projects/">All projects</a></div>
+</section>
+<section class="split">
+<div class="prose"><p>One island, ringed by open sea, and all of it yours to explore. Follow the trails from Landing Beach up to the Lookout, climb trees and boulders, swim, and roar when you feel like it.</p>
+<p>Twelve glass sun-shards are hidden around the island. The weather turns while you look for them, from clear skies to mist, rain and storms.</p></div>
+<dl class="facts">
+<div><dt>Play it on</dt><dd>A current browser on desktop, tablet or phone</dd></div>
+<div><dt>Controls</dt><dd>Touch, or keyboard and mouse</dd></div>
+<div><dt>Price</dt><dd>Free</dd></div>
+<div><dt>Built with</dt><dd>WebGL and three.js</dd></div>
+</dl>
+</section>
+<section class="shots">
+<div class="reel" tabindex="0" role="region" aria-label="Screenshots. Scroll sideways to see more.">
+'''+shot('panther-trail','The blue panther walking through grass beside a dirt trail, with a giant tree and a rocky hill ahead.','By the trail to the Elder Tree')
++shot('panther-climb','The blue panther climbing the trunk of a huge tree, seen from behind.','Up the Elder Tree')
++shot('panther-lookout','The blue panther roaring on a grassy height above the sea, beside a glowing glass shard.','A roar and a sun-shard above the sea')+'''
+</div>
+<div class="reel-nav"><button type="button" data-reel="prev">Previous</button><button type="button" data-reel="next">Next</button></div>
+</section>
+<section class="end">
+<h2>Credits</h2>
+'''+credits([('Concept and direction','Justin Venable'),('The blue panther','Justin Venable')])+'''
+<p>The game is built on three.js and cannon-es, both open source. <a href="https://github.com/dartsolarpunk/panther-island">See the code</a>.</p>
+</section>'''),
+
 'studio/index.html':page('/studio/','Studio | DART Meadow Studio','What DART Meadow Studio makes and how it works.','studio','tree','''
 <section class="lead">
 <h1>Studio</h1>
@@ -161,7 +197,7 @@ PAGES={
 <section class="does">
 <h2>What we make</h2>
 <dl>
-<div><dt>Games</dt><dd>Real-time worlds that run in a browser tab, with nothing to install. <a href="/projects/journey-of-the-skyboard/">Journey of the Skyboard</a> is the first.</dd></div>
+<div><dt>Games</dt><dd>Real-time worlds that run in a browser tab, with nothing to install. <a href="/projects/journey-of-the-skyboard/">Journey of the Skyboard</a> is the first, and <a href="/projects/panther-island/">Panther Island</a> is the second.</dd></div>
 <div><dt>Film</dt><dd>Animation made in Blender. Our <a href="https://extensions.blender.org/add-ons/frax-jxl-dcp-render/">Frax</a> add-on takes a render all the way to DCP, the file cinemas project.</dd></div>
 <div><dt>Tools</dt><dd>Add-ons we write for Blender and release free. <a href="/projects/">Five are out</a> so far.</dd></div>
 <div><dt>Sound</dt><dd>Music and visuals released as <a href="https://drymeadow.com/">Dry Meadow</a>.</dd></div>
@@ -196,7 +232,7 @@ PAGES={
 </section>
 <section class="end">
 <h2>Studio credits</h2>
-'''+credits([('Journey of the Skyboard','Design, code, art'),('Tessera Projection','Author'),('Lead Edge Maze Ash Creator','Author'),('Frax JXL DCP Render','Author'),('Reflex Potentials','Author'),('Arc Edge','Author'),('This list','Will get longer')])+'''
+'''+credits([('Journey of the Skyboard','Design, code, art'),('Panther Island','Concept and direction'),('Tessera Projection','Author'),('Lead Edge Maze Ash Creator','Author'),('Frax JXL DCP Render','Author'),('Reflex Potentials','Author'),('Arc Edge','Author'),('This list','Will get longer')])+'''
 </section>'''),
 
 'contact/index.html':page('/contact/','Contact | DART Meadow Studio','Write to DART Meadow Studio.','contact','meadow','''
