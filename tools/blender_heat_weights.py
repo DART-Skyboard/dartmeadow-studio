@@ -239,50 +239,54 @@ arm.select_set(True)
 bpy.context.view_layer.objects.active = arm
 bpy.ops.object.parent_set(type='ARMATURE_AUTO')
 
-# Catmull-Clark Subsurf (levels=2) on the bound master shell -> ~400,000-500,000 polys with ultra-smooth subdivided bone weights!
-bpy.ops.object.select_all(action='DESELECT')
-body_obj.select_set(True)
-bpy.context.view_layer.objects.active = body_obj
-sub = body_obj.modifiers.new("MasterSubsurf", 'SUBSURF')
-sub.levels = 2
-sub.render_levels = 2
-bpy.ops.object.modifier_apply(modifier="MasterSubsurf")
-print(f"High-Res Hidden Master Solid Shell (post-Subsurf): {len(body_obj.data.vertices)} verts, {len(body_obj.data.polygons)} polys")
-
+# Export triangulated high-res solid body shell + top-4 Blender ARMATURE_AUTO weights
+# for cotangent-Laplacian bone-heat solve & chest/armpit release in gen_panther.py
+# (Adapted from dartsolarpunk/coral tools/bake-panther.py)
 bpy.ops.object.select_all(action='DESELECT')
 body_obj.select_set(True)
 bpy.context.view_layer.objects.active = body_obj
 bpy.ops.object.mode_set(mode='WEIGHT_PAINT')
-bpy.ops.object.vertex_group_smooth(group_select_mode='ALL', factor=0.55, repeat=4, expand=0.0)
-bpy.ops.object.vertex_group_limit_total(group_select_mode='ALL', limit=2)
+bpy.ops.object.vertex_group_smooth(group_select_mode='ALL', factor=0.50, repeat=3, expand=0.0)
 bpy.ops.object.vertex_group_normalize_all(group_select_mode='ALL', lock_active=False)
 bpy.ops.object.mode_set(mode='OBJECT')
 
-def extract_weights(mesh_obj, fallback_bid):
+def extract_mesh_and_weights(mesh_obj, fallback_bid):
+    bm = bmesh.new()
+    bm.from_mesh(mesh_obj.data)
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    tris = np.array([[v.index for v in f.verts] for f in bm.faces if len(f.verts) == 3], dtype=np.int32)
+    bm.free()
+
     vg_to_bid = {vg.index: B[vg.name] for vg in mesh_obj.vertex_groups if vg.name in B}
     verts = mesh_obj.data.vertices
     n = len(verts)
     pos = np.zeros((n, 3), dtype=np.float32)
-    b0 = np.zeros(n, dtype=np.uint8)
-    b1 = np.zeros(n, dtype=np.uint8)
-    bw = np.ones(n, dtype=np.float32)
+    b4 = np.full((n, 4), fallback_bid, dtype=np.uint8)
+    w4 = np.zeros((n, 4), dtype=np.float32)
+    w4[:, 0] = 1.0
     for vi, v in enumerate(verts):
         pos[vi] = (v.co.x, v.co.y, v.co.z)
         pairs = [(g.weight, vg_to_bid[g.group]) for g in v.groups if g.group in vg_to_bid and g.weight > 1e-5]
         pairs.sort(reverse=True)
         if not pairs:
-            b0[vi] = fallback_bid; b1[vi] = fallback_bid; bw[vi] = 1.0
-        elif len(pairs) == 1:
-            b0[vi] = pairs[0][1]; b1[vi] = pairs[0][1]; bw[vi] = 1.0
-        else:
-            w0, i0 = pairs[0]; w1, i1 = pairs[1]; s = w0 + w1
-            b0[vi] = i0; b1[vi] = i1; bw[vi] = w0 / s if s > 1e-6 else 1.0
-    return pos, b0, b1, bw
+            continue
+        pairs = pairs[:4]
+        s = sum(p[0] for p in pairs)
+        if s <= 1e-6:
+            continue
+        w4[vi, :] = 0.0
+        for k, (wt, bid) in enumerate(pairs):
+            b4[vi, k] = bid
+            w4[vi, k] = wt / s
+        for k in range(len(pairs), 4):
+            b4[vi, k] = b4[vi, 0]
+            w4[vi, k] = 0.0
+    return pos, tris, b4, w4
 
-body_pos, body_b0, body_b1, body_bw = extract_weights(body_obj, B["pelvis"])
+body_pos, body_tris, body_b4, body_w4 = extract_mesh_and_weights(body_obj, B["pelvis"])
 rib_set = {B["ribCage1"], B["ribCage2"], B["ribCage3"], B["sternum"], B["ribNear"], B["ribFar"]}
-n_rib = sum(1 for a, b in zip(body_b0.tolist(), body_b1.tolist()) if a in rib_set or b in rib_set)
-print(f"Unified Body Heat Weights: {len(body_pos)} verts, active bones={len(set(body_b0.tolist())|set(body_b1.tolist()))}, ribcage_verts={n_rib}")
+n_rib = int(np.isin(body_b4, list(rib_set)).any(axis=1).sum())
+print(f"Unified Body Shell: {len(body_pos)} verts, {len(body_tris)} tris, active bones={len(set(body_b4.ravel().tolist()))}, ribcage_verts={n_rib}")
 
 # 2. High-res Straight Smoothly-Tapered 14-Bone Tail Shell + Catmull-Clark Subsurf
 tail_pts = [v3(B["pelvis"])] + [v3(B[f"tail{i}"]) for i in range(14)] + [v3(B["tail13"]) + Vector((-0.035, 0.0, 0.0))]
@@ -297,26 +301,25 @@ tail_obj.select_set(True); arm.select_set(True)
 bpy.context.view_layer.objects.active = arm
 bpy.ops.object.parent_set(type='ARMATURE_AUTO')
 
-# Catmull-Clark Subsurf (levels=2) on straight TailShell -> ultra-high-res smooth tail weights!
+# Catmull-Clark Subsurf (levels=1 -> ~9k verts, smooth and fast for sparse cotangent-Laplacian solve)
 bpy.ops.object.select_all(action='DESELECT')
 tail_obj.select_set(True)
 bpy.context.view_layer.objects.active = tail_obj
 tsub = tail_obj.modifiers.new("TailSubsurf", 'SUBSURF')
-tsub.levels = 2
-tsub.render_levels = 2
+tsub.levels = 1
+tsub.render_levels = 1
 bpy.ops.object.modifier_apply(modifier="TailSubsurf")
 print(f"High-Res Straight Tail Shell (post-Subsurf): {len(tail_obj.data.vertices)} verts, {len(tail_obj.data.polygons)} polys")
 
 bpy.ops.object.mode_set(mode='WEIGHT_PAINT')
-bpy.ops.object.vertex_group_smooth(group_select_mode='ALL', factor=0.55, repeat=6, expand=0.0)
-bpy.ops.object.vertex_group_limit_total(group_select_mode='ALL', limit=2)
+bpy.ops.object.vertex_group_smooth(group_select_mode='ALL', factor=0.50, repeat=4, expand=0.0)
 bpy.ops.object.vertex_group_normalize_all(group_select_mode='ALL', lock_active=False)
 bpy.ops.object.mode_set(mode='OBJECT')
 
-tail_pos, tail_b0, tail_b1, tail_bw = extract_weights(tail_obj, B["tail0"])
-print(f"Tail Heat Weights: {len(tail_pos)} verts, bones={sorted(set(tail_b0.tolist())|set(tail_b1.tolist()))}")
+tail_pos, tail_tris, tail_b4, tail_w4 = extract_mesh_and_weights(tail_obj, B["tail0"])
+print(f"Tail Shell: {len(tail_pos)} verts, {len(tail_tris)} tris, bones={sorted(set(tail_b4.ravel().tolist()))}")
 
 np.savez(out_npz,
-    body_pos=body_pos, body_b0=body_b0, body_b1=body_b1, body_bw=body_bw,
-    tail_pos=tail_pos, tail_b0=tail_b0, tail_b1=tail_b1, tail_bw=tail_bw)
-print("Saved 44-bone unified Blender heat weights to", out_npz)
+    body_pos=body_pos, body_tris=body_tris, body_b4=body_b4, body_w4=body_w4,
+    tail_pos=tail_pos, tail_tris=tail_tris, tail_b4=tail_b4, tail_w4=tail_w4)
+print("Saved 51-bone unified Blender triangulated shell + top-4 seed weights to", out_npz)

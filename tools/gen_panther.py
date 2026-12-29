@@ -23,6 +23,8 @@ import numpy as np
 from PIL import Image, ImageDraw
 from scipy.ndimage import distance_transform_edt, gaussian_filter, binary_closing, label
 from scipy.spatial import cKDTree
+import scipy.sparse as sp
+import scipy.sparse.linalg as spl
 
 SRC_PNG = "/home/box/agent-data/agents/5c66a4f3-22f0-4d2e-bcf2-427852431fd7/attachments/828a1b3c3e0b71c70b98c4b22c49b28930e7b79ed857adb6d276a0f88193f3d2.png"
 OUT_BIN = "/workspace/dartmeadow-studio/forms/panther.bin"
@@ -471,9 +473,14 @@ def generate():
     col[N_SURF:] *= 0.66
     sz[N_SURF:] = 0.54 + 0.26 * rng.rand(N_VOL)
 
-    # ---- ONE SINGLE UNIFIED Voxel-Remeshed Watertight 3D Solid-Shell + Blender 4.2.3 Bone Heat Weights ----
-    rest_npz = "/tmp/panther_rest_v19.npz"
-    shell_npz = "/tmp/panther_shell_weights_v19.npz"
+    # ---- ONE SINGLE UNIFIED Voxel-Remeshed Watertight 3D Solid-Shell + Blender 4.2.3 + Cotangent-Laplacian Bone Heat ----
+    # Adapted from dartsolarpunk/coral (tools/bake-panther.py):
+    #   - Cotangent-Laplacian bone-heat solve (K + M)W = M*G
+    #   - Per-region bone allow-lists (preserving 6 ribcage/sternum bones, 14 straight tail bones, hinged jaw)
+    #   - Chest & armpit release rule (fade front-leg weights off chest/ribcage -> chest/sternum/rib3)
+    #   - 40-round alternating soft top-4 cut with neighbor graph smoothing
+    rest_npz = "/tmp/panther_rest_v25.npz"
+    shell_npz = "/tmp/panther_shell_weights_v25.npz"
     np.savez(rest_npz, rest=rest)
     blender_bin = "/home/box/apps/blender-4.2.3-linux-x64/blender"
     heat_py = "/workspace/dartmeadow-studio/tools/blender_heat_weights.py"
@@ -483,25 +490,173 @@ def generate():
         check=True
     )
     sh_data = np.load(shell_npz)
-    body_pos = sh_data["body_pos"]
-    body_b0  = sh_data["body_b0"]
-    body_b1  = sh_data["body_b1"]
-    body_bw  = sh_data["body_bw"]
-    tail_pos = sh_data["tail_pos"]
-    tail_b0  = sh_data["tail_b0"]
-    tail_b1  = sh_data["tail_b1"]
-    tail_bw  = sh_data["tail_bw"]
+    body_pos  = sh_data["body_pos"].astype(np.float64)
+    body_tris = sh_data["body_tris"].astype(np.int32)
+    body_b4   = sh_data["body_b4"].astype(np.uint8)
+    body_w4   = sh_data["body_w4"].astype(np.float32)
+    tail_pos  = sh_data["tail_pos"].astype(np.float64)
+    tail_tris = sh_data["tail_tris"].astype(np.int32)
+    tail_b4   = sh_data["tail_b4"].astype(np.uint8)
+    tail_w4   = sh_data["tail_w4"].astype(np.float32)
+
+    def cotangent_laplacian(P, I):
+        # Adapted from dartsolarpunk/coral (tools/bake-panther.py: laplacian)
+        nv = len(P)
+        rows, cols, vals = [], [], []
+        A = np.zeros(nv, dtype=np.float64)
+        for k in range(3):
+            ii, jj, oo = I[:, k], I[:, (k + 1) % 3], I[:, (k + 2) % 3]
+            uu = P[ii] - P[oo]
+            vv = P[jj] - P[oo]
+            cr = np.linalg.norm(np.cross(uu, vv), axis=1)
+            cc = np.clip((uu * vv).sum(axis=1) / np.maximum(cr, 1e-12), 0.02, 6.0) * 0.5
+            rows.append(ii); cols.append(jj); vals.append(cc)
+            rows.append(jj); cols.append(ii); vals.append(cc)
+            np.add.at(A, ii, cr / 6.0)
+        W_mat = sp.csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(nv, nv))
+        K = sp.diags(np.asarray(W_mat.sum(axis=1)).ravel()) - W_mat
+        return K, np.maximum(A, 1e-10)
+
+    def segdist3(P, a, b):
+        # Adapted from dartsolarpunk/coral (tools/bake-panther.py: segdist)
+        a = np.asarray(a, dtype=np.float64)
+        b = np.asarray(b, dtype=np.float64)
+        d = b - a
+        t = np.clip(((P - a) @ d) / max(float(d @ d), 1e-12), 0.0, 1.0)
+        return np.linalg.norm(P - a - t[:, None] * d[None, :], axis=1)
+
+    def smoothstep_np(a, b, v):
+        t = np.clip((v - a) / (b - a), 0.0, 1.0)
+        return t * t * (3.0 - 2.0 * t)
+
+    def build_adjacency(P, I):
+        nv = len(P)
+        e = np.concatenate([I[:, [0, 1]], I[:, [1, 2]], I[:, [2, 0]]], axis=0)
+        L_e = np.linalg.norm(P[e[:, 0]] - P[e[:, 1]], axis=1)
+        Adj = sp.csr_matrix((1.0 / np.maximum(L_e, 1e-4), (e[:, 0], e[:, 1])), shape=(nv, nv))
+        Adj = Adj + Adj.T
+        deg = np.maximum(np.asarray(Adj.sum(axis=1)).ravel(), 1e-8)
+        return sp.diags(1.0 / deg) @ Adj
+
+    def top4_quant(W):
+        # Adapted from dartsolarpunk/coral (tools/bake-panther.py: top4)
+        o = np.argsort(-W, axis=1)[:, :5]
+        ix = o[:, :4].astype(np.uint8)
+        w = np.take_along_axis(W, ix, axis=1)
+        fifth = np.take_along_axis(W, o[:, 4:5], axis=1)
+        w = np.maximum(w - np.maximum(fifth, 0.004), 0.0)
+        s = np.maximum(w.sum(axis=1, keepdims=True), 1e-8)
+        w = w / s
+        return ix, w.astype(np.float32)
+
+    def solve_shell_skin(P, I, b4_seed, w4_seed, is_tail=False):
+        # Adapted from dartsolarpunk/coral (tools/bake-panther.py: skin)
+        nv = len(P)
+        G = np.zeros((nv, NB), dtype=np.float64)
+        rows = np.arange(nv)
+        for k in range(4):
+            np.add.at(G, (rows, b4_seed[:, k]), w4_seed[:, k])
+        gsum = np.maximum(G.sum(axis=1, keepdims=True), 1e-8)
+        G /= gsum
+
+        # Per-region bone allow-lists (enforcing strict anatomical separation while keeping 6 ribcage/sternum bones)
+        if not is_tail:
+            # Disallow tail, jaw, ear bones on unified body shell
+            for bid in [B["jaw"], B["earN"], B["earF"]] + [B[f"tail{i}"] for i in range(14)]:
+                G[:, bid] = 0.0
+            # Disallow cross-side limb bleeding (Near +Z vs Far -Z legs)
+            fn_ids = [B["FNs"], B["FNu"], B["FNf"], B["FNp"]]
+            ff_ids = [B["FFs"], B["FFu"], B["FFf"], B["FFp"]]
+            rn_ids = [B["RNh"], B["RNt"], B["RNs"], B["RNk"], B["RNp"]]
+            rf_ids = [B["RFh"], B["RFt"], B["RFs"], B["RFk"], B["RFp"]]
+            neg_z = P[:, 2] < -0.015
+            pos_z = P[:, 2] > +0.015
+            G[np.ix_(neg_z, fn_ids + rn_ids)] = 0.0
+            G[np.ix_(pos_z, ff_ids + rf_ids)] = 0.0
+            # Ensure head/neck never steal leg weights and lower legs never steal spine
+            low_leg = P[:, 1] < 0.42
+            torso_core = [B["pelvis"], B["lumbar1"], B["lumbar2"], B["rib1"], B["rib2"], B["rib3"], B["chest"], B["neck1"], B["neck2"], B["head"]]
+            G[np.ix_(low_leg, torso_core)] *= 0.05
+            gsum = np.maximum(G.sum(axis=1, keepdims=True), 1e-8)
+            G /= gsum
+            ls = 0.052
+        else:
+            tail_allow = set(TAIL_CHAIN)
+            for bid in range(NB):
+                if bid not in tail_allow:
+                    G[:, bid] = 0.0
+            gsum = np.maximum(G.sum(axis=1, keepdims=True), 1e-8)
+            G /= gsum
+            ls = 0.036
+
+        # Cotangent-Laplacian bone-heat solve: (K + M) W = M @ G
+        K, A = cotangent_laplacian(P, I)
+        H_val = 1.0 / (ls * ls)
+        M = sp.diags(H_val * A)
+        lu = spl.splu((K + M).tocsc())
+        W = lu.solve(M @ G)
+        W = np.maximum(W, 0.0)
+        W /= np.maximum(W.sum(axis=1, keepdims=True), 1e-8)
+
+        if not is_tail:
+            # Chest & Armpit Release Rule (adapted from dartsolarpunk/coral tools/bake-panther.py):
+            # Fade front-leg weights off the central chest/ribcage/armpit and transfer to chest/sternum/rib3
+            # so scapulae pump cleanly while the brisket/chest stays solid with zero notch/tearing.
+            d_fn_u = segdist3(P, rest[B["FNs"]], rest[B["FNu"]])
+            d_fn_f = segdist3(P, rest[B["FNu"]], rest[B["FNf"]])
+            d_fn_p = segdist3(P, rest[B["FNf"]], rest[B["FNp"]])
+            d_ff_u = segdist3(P, rest[B["FFs"]], rest[B["FFu"]])
+            d_ff_f = segdist3(P, rest[B["FFu"]], rest[B["FFf"]])
+            d_ff_p = segdist3(P, rest[B["FFf"]], rest[B["FFp"]])
+            lat_n = smoothstep_np(0.035, 0.115, P[:, 2])
+            lat_f = smoothstep_np(0.035, 0.115, -P[:, 2])
+            keep_fn_u = smoothstep_np(0.22, 0.11, d_fn_u) * lat_n
+            keep_fn_f = smoothstep_np(0.16, 0.08, np.minimum(d_fn_f, d_fn_p)) * lat_n
+            keep_ff_u = smoothstep_np(0.22, 0.11, d_ff_u) * lat_f
+            keep_ff_f = smoothstep_np(0.16, 0.08, np.minimum(d_ff_f, d_ff_p)) * lat_f
+            rel = np.zeros(nv, dtype=np.float64)
+            for bid, kp in [
+                (B["FNu"], keep_fn_u), (B["FNf"], keep_fn_f), (B["FNp"], keep_fn_f),
+                (B["FFu"], keep_ff_u), (B["FFf"], keep_ff_f), (B["FFp"], keep_ff_f),
+            ]:
+                rel += W[:, bid] * (1.0 - kp)
+                W[:, bid] *= kp
+            # Route released brisket/armpit weight cleanly to chest, sternum, and rib3
+            front_f = smoothstep_np(0.18, 0.42, P[:, 0])
+            low_f   = smoothstep_np(0.72, 0.48, P[:, 1])
+            W[:, B["chest"]]   += rel * front_f * (1.0 - 0.55 * low_f)
+            W[:, B["sternum"]] += rel * front_f * (0.55 * low_f)
+            W[:, B["rib3"]]    += rel * (1.0 - front_f)
+            W /= np.maximum(W.sum(axis=1, keepdims=True), 1e-8)
+
+        # 40-round alternating soft top-4 cut with neighbor graph smoothing
+        # (adapted from dartsolarpunk/coral tools/bake-panther.py)
+        Adj = build_adjacency(P, I)
+        W = W ** 1.12
+        W /= np.maximum(W.sum(axis=1, keepdims=True), 1e-8)
+        for it in range(40):
+            o5 = np.sort(W, axis=1)[:, -5:-4]
+            Q = np.maximum(W - o5 * min(1.0, 0.25 + it / 25.0), 0.0)
+            Q /= np.maximum(Q.sum(axis=1, keepdims=True), 1e-8)
+            W = (0.35 * Q + 0.65 * (Adj @ Q)) if it < 39 else Q
+
+        return top4_quant(W)
+
+    print("Solving Cotangent-Laplacian bone-heat + chest/armpit release + 40-round soft top-4 cut on BodyShell...")
+    body_b4, body_w4 = solve_shell_skin(body_pos, body_tris, body_b4, body_w4, is_tail=False)
+    print("Solving Cotangent-Laplacian bone-heat + 40-round soft top-4 cut on TailShell...")
+    tail_b4, tail_w4 = solve_shell_skin(tail_pos, tail_tris, tail_b4, tail_w4, is_tail=True)
 
     n_main = len(x)
-    b0 = np.full(n_main, B["pelvis"], dtype=np.uint8)
-    b1 = np.full(n_main, B["pelvis"], dtype=np.uint8)
-    bw = np.ones(n_main, dtype=np.float32)
+    b4 = np.full((n_main, 4), B["pelvis"], dtype=np.uint8)
+    w4 = np.zeros((n_main, 4), dtype=np.float32)
+    w4[:, 0] = 1.0
     pts_3d = np.stack([x, y, z], axis=1).astype(np.float32)
 
-    def transfer_from_verts(mask, sv, sb0, sb1, sbw, k=12, allowed_chain=None):
+    def transfer_from_verts4(mask, sv, sb4, sw4, k=14, allowed_chain=None):
         if not mask.any():
             return
-        tree = cKDTree(sv)
+        tree = cKDTree(sv.astype(np.float32))
         kk = min(k, len(sv))
         dists, idxs = tree.query(pts_3d[mask], k=kk)
         if kk == 1:
@@ -512,42 +667,39 @@ def generate():
         m_n = int(mask.sum())
         acc = np.zeros((m_n, NB), dtype=np.float32)
         rows = np.arange(m_n)[:, None]
-        np.add.at(acc, (rows, sb0[idxs]), inv_w * sbw[idxs])
-        np.add.at(acc, (rows, sb1[idxs]), inv_w * (1.0 - sbw[idxs]))
+        for slot in range(4):
+            np.add.at(acc, (rows, sb4[idxs, slot]), inv_w * sw4[idxs, slot])
 
-        top2 = np.argpartition(acc, -2, axis=1)[:, -2:]
-        wa = acc[np.arange(m_n), top2[:, 0]]
-        wb = acc[np.arange(m_n), top2[:, 1]]
-        sw = wb > wa
-        ob0 = np.where(sw, top2[:, 1], top2[:, 0]).astype(np.uint8)
-        ob1 = np.where(sw, top2[:, 0], top2[:, 1]).astype(np.uint8)
-        ow0 = np.where(sw, wb, wa)
-        ow1 = np.where(sw, wa, wb)
-        ob1 = np.where(ow1 > 1e-5, ob1, ob0).astype(np.uint8)
-        obw = np.clip(ow0 / (ow0 + ow1 + 1e-6), 0.0, 1.0).astype(np.float32)
-
+        ob4, ow4 = top4_quant(acc)
         if allowed_chain is not None:
             ord_map = {bid: i for i, bid in enumerate(allowed_chain)}
             for j in range(m_n):
-                o0 = ord_map.get(int(ob0[j]), -99)
-                o1 = ord_map.get(int(ob1[j]), -99)
-                if abs(o0 - o1) > 1:
-                    ob1[j] = ob0[j]
-                    obw[j] = 1.0
+                o0 = ord_map.get(int(ob4[j, 0]), -99)
+                for s_i in range(1, 4):
+                    os_i = ord_map.get(int(ob4[j, s_i]), -99)
+                    if abs(o0 - os_i) > 2:
+                        ob4[j, s_i] = ob4[j, 0]
+                        ow4[j, s_i] = 0.0
+                sw_s = float(ow4[j].sum())
+                if sw_s > 1e-6:
+                    ow4[j] /= sw_s
+                else:
+                    ow4[j] = [1.0, 0.0, 0.0, 0.0]
 
-        b0[mask] = ob0; b1[mask] = ob1; bw[mask] = obw
+        b4[mask] = ob4
+        w4[mask] = ow4
 
-    # 1. Unified seamless body+upper-limb transfer (ZERO hard rid seams across chest/armpit or hip/thigh!)
+    # 1. Unified seamless body+upper-limb 4-bone transfer
     non_tail_upper = (rid != 4) & (v >= 0.42)
-    transfer_from_verts(non_tail_upper, body_pos, body_b0, body_b1, body_bw, k=14)
+    transfer_from_verts4(non_tail_upper, body_pos, body_b4, body_w4, k=14)
 
-    # 2. Lower limbs (v < 0.42): same unified Blender shell, restricted to matching +-Z half-space so Near-Leg never grabs Far-Leg!
+    # 2. Lower limbs (v < 0.42): matching +-Z half-space so Near-Leg never grabs Far-Leg
     low_pos_z = (rid != 4) & (v < 0.42) & (z >= 0.0)
     low_neg_z = (rid != 4) & (v < 0.42) & (z < 0.0)
     vm_pos = body_pos[:, 2] >= -0.02
     vm_neg = body_pos[:, 2] <= +0.02
-    transfer_from_verts(low_pos_z, body_pos[vm_pos], body_b0[vm_pos], body_b1[vm_pos], body_bw[vm_pos], k=12)
-    transfer_from_verts(low_neg_z, body_pos[vm_neg], body_b0[vm_neg], body_b1[vm_neg], body_bw[vm_neg], k=12)
+    transfer_from_verts4(low_pos_z, body_pos[vm_pos], body_b4[vm_pos], body_w4[vm_pos], k=12)
+    transfer_from_verts4(low_neg_z, body_pos[vm_neg], body_b4[vm_neg], body_w4[vm_neg], k=12)
 
     # 3. Synthesize 13,000 silky-smooth STRAIGHT tapered 3D volumetric tail particles along tail0..tail13!
     t_x0 = float(rest[B["pelvis"], 0]) - 0.045
@@ -556,10 +708,8 @@ def generate():
     t_len = t_x0 - t_x1
     n_tsurf = 9600
     n_tvol  = N_TAIL - n_tsurf
-    # Bias slightly denser toward tip so tip stays crisp & solid even at tight curls
     s_all = np.concatenate([rng.rand(n_tsurf) ** 0.92, rng.rand(n_tvol) ** 0.95]).astype(np.float32)
     tx = t_x0 - s_all * t_len
-    # Smooth anatomical feline radius taper from thick rump base -> sleek rounded tip
     r_base = 0.084 * ((1.0 - s_all) ** 1.25) + 0.023 * s_all
     tip_cap = np.where(s_all > 0.96, np.sqrt(np.clip(1.0 - ((s_all - 0.96) / 0.04) ** 2, 0.04, 1.0)), 1.0)
     r_t = r_base * tip_cap
@@ -573,7 +723,6 @@ def generate():
     tnx = np.where(s_all > 0.96, -0.55, 0.0).astype(np.float32)
     tny = np.sin(ang_t).astype(np.float32)
     tnz = np.cos(ang_t).astype(np.float32)
-    # Match exact Blue Panther layered dorsal cyan-cobalt -> royal blue -> midnight navy shading
     dorsal = np.clip(tny * 0.5 + 0.5, 0.0, 1.0)
     tip_glow = np.clip((s_all - 0.55) / 0.45, 0.0, 1.0) * 0.14
     tcol = np.zeros((N_TAIL, 3), dtype=np.float32)
@@ -588,68 +737,68 @@ def generate():
         0.50 + 0.24 * rng.rand(n_tvol)
     ]).astype(np.float32)
 
-    # Transfer ultra-high-res Subsurf Blender heat weights to straight tail particles!
+    # Transfer smooth 4-bone cotangent-Laplacian heat weights to straight tail particles
     t_pts3d = np.stack([tx, ty, tz], axis=1).astype(np.float32)
-    t_tree = cKDTree(tail_pos)
+    t_tree = cKDTree(tail_pos.astype(np.float32))
     t_dists, t_idxs = t_tree.query(t_pts3d, k=12)
     t_inv = 1.0 / ((t_dists + 0.006) ** 2)
     t_inv /= t_inv.sum(axis=1, keepdims=True)
     t_acc = np.zeros((N_TAIL, NB), dtype=np.float32)
     t_rows = np.arange(N_TAIL)[:, None]
-    np.add.at(t_acc, (t_rows, tail_b0[t_idxs]), t_inv * tail_bw[t_idxs])
-    np.add.at(t_acc, (t_rows, tail_b1[t_idxs]), t_inv * (1.0 - tail_bw[t_idxs]))
-    t_top2 = np.argpartition(t_acc, -2, axis=1)[:, -2:]
-    t_wa = t_acc[np.arange(N_TAIL), t_top2[:, 0]]
-    t_wb = t_acc[np.arange(N_TAIL), t_top2[:, 1]]
-    t_sw = t_wb > t_wa
-    tb0 = np.where(t_sw, t_top2[:, 1], t_top2[:, 0]).astype(np.uint8)
-    tb1 = np.where(t_sw, t_top2[:, 0], t_top2[:, 1]).astype(np.uint8)
-    tw0 = np.where(t_sw, t_wb, t_wa); tw1 = np.where(t_sw, t_wa, t_wb)
-    tbw = np.clip(tw0 / (tw0 + tw1 + 1e-6), 0.0, 1.0).astype(np.float32)
-    # Enforce strictly consecutive bones along 14-bone TAIL_CHAIN for silky kink-free FK
+    for slot in range(4):
+        np.add.at(t_acc, (t_rows, tail_b4[t_idxs, slot]), t_inv * tail_w4[t_idxs, slot])
+    tb4, tw4 = top4_quant(t_acc)
     ord_t = {bid: i for i, bid in enumerate(TAIL_CHAIN)}
     for j in range(N_TAIL):
-        if abs(ord_t.get(int(tb0[j]), -99) - ord_t.get(int(tb1[j]), -99)) > 1:
-            tb1[j] = tb0[j]; tbw[j] = 1.0
+        o0 = ord_t.get(int(tb4[j, 0]), -99)
+        for s_i in range(1, 4):
+            if abs(o0 - ord_t.get(int(tb4[j, s_i]), -99)) > 2:
+                tb4[j, s_i] = tb4[j, 0]; tw4[j, s_i] = 0.0
+        sw_s = float(tw4[j].sum())
+        if sw_s > 1e-6:
+            tw4[j] /= sw_s
+        else:
+            tw4[j] = [1.0, 0.0, 0.0, 0.0]
 
     # Append straight tail arrays onto body arrays
     x   = np.concatenate([x, tx]);     y   = np.concatenate([y, ty]);     z   = np.concatenate([z, tz])
     nx  = np.concatenate([nx, tnx]);   ny  = np.concatenate([ny, tny]);   nz  = np.concatenate([nz, tnz])
     col = np.concatenate([col, tcol]); sz  = np.concatenate([sz, tsz])
-    b0  = np.concatenate([b0, tb0]);   b1  = np.concatenate([b1, tb1]);   bw  = np.concatenate([bw, tbw])
+    b4  = np.concatenate([b4, tb4], axis=0)
+    w4  = np.concatenate([w4, tw4], axis=0)
     rid = np.concatenate([rid, np.full(N_TAIL, 4, dtype=np.uint8)])
     u   = np.concatenate([u, np.zeros(N_TAIL, dtype=np.float32)])
     v   = np.concatenate([v, np.zeros(N_TAIL, dtype=np.float32)])
 
     tail_only = np.array([B[f"tail{i}"] for i in range(14)], dtype=np.uint8)
-    ghost_tail = int(((rid != 4) & (np.isin(b0, tail_only) | np.isin(b1, tail_only))).sum())
-    tail_allow = np.array(TAIL_CHAIN, dtype=np.uint8)
+    ghost_tail = int(((rid != 4) & np.isin(b4, tail_only).any(axis=1)).sum())
+    tail_allow_arr = np.array(TAIL_CHAIN, dtype=np.uint8)
     m4 = rid == 4
-    tail_bad = int((m4 & (~np.isin(b0, tail_allow) | ~np.isin(b1, tail_allow))).sum())
-    print(f"AUDIT Straight 14-Bone Tail + Unified Shell: body+legs={int((rid!=4).sum())}, tail={int(m4.sum())}, tail_bad={tail_bad}, ghost_tail={ghost_tail}")
+    tail_bad = int((m4 & (~np.isin(b4, tail_allow_arr)).any(axis=1)).sum())
+    print(f"AUDIT Straight 14-Bone Tail + 4-Bone Cotangent-Laplacian Shell: body+legs={int((rid!=4).sum())}, tail={int(m4.sum())}, tail_bad={tail_bad}, ghost_tail={ghost_tail}")
     assert ghost_tail == 0 and tail_bad == 0
 
-    # 4. Crisp Hinged Lower Jaw (100% lower jaw & chin below mouth split on jaw bone, fading smoothly into head at rear TMJ hinge!)
+    # 4. Crisp Hinged Lower Jaw (strict mouth-line split: 100% lower jaw & chin on jaw, smooth TMJ hinge fade into head)
     m2 = rid == 2
     if m2.any():
-        b0[m2] = B["jaw"]
-        b1[m2] = B["head"]
-        # Smooth hinge falloff right at TMJ (u=0.888 -> 0.912), 100% jaw forward of u=0.912!
-        bw[m2] = np.clip((u[m2] - 0.886) / 0.026, 0.15, 1.0)
+        jw = np.clip((u[m2] - 0.886) / 0.026, 0.15, 1.0).astype(np.float32)
+        b4[m2] = np.stack([np.full(int(m2.sum()), B["jaw"], np.uint8), np.full(int(m2.sum()), B["head"], np.uint8),
+                           np.full(int(m2.sum()), B["jaw"], np.uint8), np.full(int(m2.sum()), B["jaw"], np.uint8)], axis=1)
+        w4[m2] = np.stack([jw, 1.0 - jw, np.zeros_like(jw), np.zeros_like(jw)], axis=1)
         print(f"AUDIT Hinged Lower Jaw: {int(m2.sum())} particles cleanly bound to jaw (head fade at TMJ hinge)")
 
     # Twin ears crisp bones
     m3 = rid == 3
     if m3.any():
         ear_b = np.where(z[m3] >= 0, B["earN"], B["earF"]).astype(np.uint8)
-        b0[m3] = ear_b
-        b1[m3] = B["head"]
-        bw[m3] = np.clip((v[m3] - 0.925) / 0.04, 0.3, 1.0)
+        ew = np.clip((v[m3] - 0.925) / 0.04, 0.3, 1.0).astype(np.float32)
+        b4[m3] = np.stack([ear_b, np.full(int(m3.sum()), B["head"], np.uint8), ear_b, ear_b], axis=1)
+        w4[m3] = np.stack([ew, 1.0 - ew, np.zeros_like(ew), np.zeros_like(ew)], axis=1)
 
     # ---- Hero Detail Particles (4,500 crisp points: canines, slit eyes, paws, dorsal ridge) ----
     hx, hy, hz_h = [], [], []
     hnx, hny, hnz = [], [], []
-    hcol, hb0, hb1, hbw, hsz = [], [], [], [], []
+    hcol, hb4, hw4, hsz = [], [], [], []
 
     def add_cone(p0, p1, r0, r1, n, bone, c_rgb, sz_v):
         t = rng.rand(n)
@@ -666,17 +815,16 @@ def generate():
         hx.append(pts[:, 0]); hy.append(pts[:, 1]); hz_h.append(pts[:, 2])
         hnx.append(nrm[:, 0]); hny.append(nrm[:, 1]); hnz.append(nrm[:, 2])
         hcol.append(np.tile(c_rgb, (n, 1)))
-        hb0.append(np.full(n, bone, np.uint8))
-        hb1.append(np.full(n, bone, np.uint8))
-        hbw.append(np.ones(n, np.float32))
+        hb = np.full((n, 4), bone, np.uint8)
+        hw = np.zeros((n, 4), np.float32); hw[:, 0] = 1.0
+        hb4.append(hb); hw4.append(hw)
         hsz.append(np.full(n, sz_v, np.float32))
 
-    # Twin sharp UPPER canines (head bone, wider for broad feline muzzle)
+    # Twin sharp UPPER canines (head bone)
     ux0, uy0 = uv_to_xy(0.968, 0.752, aspect)
     ux1, uy1 = uv_to_xy(0.963, 0.706, aspect)
     for zs in (+0.048, -0.048):
         add_cone((ux0, uy0, zs), (ux1, uy1, zs*0.92), 0.010, 0.0014, 460, B["head"], [0.88, 0.97, 1.0], 0.85)
-    # Upper incisors
     ix0, iy0 = uv_to_xy(0.978, 0.750, aspect)
     ix1, iy1 = uv_to_xy(0.976, 0.730, aspect)
     for zs in (+0.020, -0.020):
@@ -688,7 +836,7 @@ def generate():
     for zs in (+0.040, -0.040):
         add_cone((lx0, ly0, zs), (lx1, ly1, zs*0.92), 0.0085, 0.0014, 420, B["jaw"], [0.85, 0.96, 1.0], 0.85)
 
-    # Twin glowing SLIT feline eyes (flush on broader rounded skull cheeks)
+    # Twin glowing SLIT feline eyes (head bone)
     ex0, ey0 = uv_to_xy(0.932, 0.868, aspect)
     ex1, ey1 = uv_to_xy(0.958, 0.855, aspect)
     for zs in (+0.112, -0.112):
@@ -707,7 +855,7 @@ def generate():
             add_cone((px0 - 0.016, py0 + 0.009, pz + tz), (px0 + 0.034, py0 - 0.006, pz + tz*1.08),
                      0.012, 0.006, 95, pbone, [0.18, 0.78, 1.0], 0.72)
 
-    # Remaining hero budget: dorsal & rib highlight ridge (symmetric across ±Z)
+    # Remaining hero budget: dorsal & rib highlight ridge (symmetric across +-Z)
     used_hero = sum(len(a) for a in hx)
     rem_hero = max(0, N_HERO - used_hero)
     if rem_hero > 0:
@@ -733,10 +881,12 @@ def generate():
             mm = brid == rr
             if mm.any():
                 b_b0[mm], b_b1[mm], b_bw[mm] = seg_weight_chain(bxy[mm], ch, rest)
+        bhb = np.stack([b_b0, b_b1, b_b0, b_b0], axis=1)
+        bhw = np.stack([b_bw, 1.0 - b_bw, np.zeros(rem_hero, np.float32), np.zeros(rem_hero, np.float32)], axis=1)
         hx.append(bx); hy.append(by); hz_h.append(bz)
         hnx.append(np.zeros(rem_hero)); hny.append(np.ones(rem_hero)*0.5); hnz.append(bs*0.85)
         hcol.append(rgb[bys[bi], bxs[bi]])
-        hb0.append(b_b0); hb1.append(b_b1); hbw.append(b_bw)
+        hb4.append(bhb); hw4.append(bhw)
         hsz.append(np.full(rem_hero, 0.72, np.float32))
 
     X = np.concatenate([x] + hx).astype(np.float32)
@@ -746,9 +896,8 @@ def generate():
     NY = np.concatenate([ny] + hny).astype(np.float32)
     NZ = np.concatenate([nz] + hnz).astype(np.float32)
     COL = np.concatenate([col] + hcol, axis=0).astype(np.float32)
-    B0 = np.concatenate([b0] + hb0).astype(np.uint8)
-    B1 = np.concatenate([b1] + hb1).astype(np.uint8)
-    BW = np.concatenate([bw] + hbw).astype(np.float32)
+    B4 = np.concatenate([b4] + hb4, axis=0).astype(np.uint8)
+    W4 = np.concatenate([w4] + hw4, axis=0).astype(np.float32)
     SZ = np.concatenate([sz] + hsz).astype(np.float32)
 
     nl = np.sqrt(NX*NX + NY*NY + NZ*NZ) + 1e-6
@@ -759,18 +908,29 @@ def generate():
     X, Y, Z = X[perm], Y[perm], Z[perm]
     NX, NY, NZ = NX[perm], NY[perm], NZ[perm]
     COL = COL[perm]
-    B0, B1, BW, SZ = B0[perm], B1[perm], BW[perm], SZ[perm]
+    B4, W4, SZ = B4[perm], W4[perm], SZ[perm]
+
+    # Quantize 4 weights to uint8 summing to exactly 255 (store w0,w1,w2; GPU computes w3 = 1 - w0 - w1 - w2)
+    W4 = np.maximum(W4, 0.0)
+    W4 /= np.maximum(W4.sum(axis=1, keepdims=True), 1e-8)
+    wq = np.floor(W4 * 255.0 + 1e-6).astype(np.int32)
+    rem_w = 255 - wq.sum(axis=1)
+    wq[:, 0] += rem_w
+    wq = np.clip(wq, 0, 255).astype(np.uint8)
+    B4[wq == 0] = B4[:, 0:1].repeat(4, axis=1)[wq == 0]
 
     os.makedirs(os.path.dirname(OUT_BIN), exist_ok=True)
+    # v25 4-bone packed record: 20 bytes (4-byte aligned for WebGL2)
+    # magic = 0x504E5434 ('PNT4')
     rec_dt = np.dtype([
-        ("p", "<i2", 3),
-        ("n", "i1", 3),
-        ("c", "u1", 3),
-        ("b", "u1", 2),
-        ("w", "u1"),
-        ("s", "u1"),
+        ("p", "<i2", 3),   # 6B: int16 x, y, z
+        ("n", "i1", 3),    # 3B: int8  nx, ny, nz
+        ("c", "u1", 3),    # 3B: uint8 r, g, b
+        ("b", "u1", 4),    # 4B: uint8 b0, b1, b2, b3
+        ("w", "u1", 3),    # 3B: uint8 w0, w1, w2 (w3 = 255 - w0 - w1 - w2)
+        ("s", "u1"),       # 1B: uint8 size
     ])
-    assert rec_dt.itemsize == 16
+    assert rec_dt.itemsize == 20
     arr = np.zeros(N, dtype=rec_dt)
     arr["p"][:, 0] = np.clip(np.round(X / SCALE_P * 32767), -32767, 32767)
     arr["p"][:, 1] = np.clip(np.round(Y / SCALE_P * 32767), -32767, 32767)
@@ -779,17 +939,21 @@ def generate():
     arr["n"][:, 1] = np.clip(np.round(NY * 127), -127, 127)
     arr["n"][:, 2] = np.clip(np.round(NZ * 127), -127, 127)
     arr["c"] = np.clip(np.round(COL * 255), 0, 255)
-    arr["b"][:, 0] = B0
-    arr["b"][:, 1] = B1
-    arr["w"] = np.clip(np.round(BW * 255), 0, 255)
+    arr["b"] = B4
+    arr["w"] = wq[:, :3]
     arr["s"] = np.clip(np.round(SZ * 255), 0, 255)
 
     with open(OUT_BIN, "wb") as f:
-        f.write(struct.pack("<IIfI", 0x504E5448, N, SCALE_P, NB))
+        f.write(struct.pack("<IIfI", 0x504E5434, N, SCALE_P, NB))
         f.write(rest.astype("<f4").tobytes())
         f.write(arr.tobytes())
-    print(f"Wrote {OUT_BIN}: {N} particles, {NB} bones ({os.path.getsize(OUT_BIN)} bytes)")
+    print(f"Wrote {OUT_BIN} (PNT4 4-bone): {N} particles, {NB} bones ({os.path.getsize(OUT_BIN)} bytes)")
     print(f"Bounds: X=[{X.min():.3f},{X.max():.3f}] Y=[{Y.min():.3f},{Y.max():.3f}] Z=[{Z.min():.3f},{Z.max():.3f}]")
+    # Verify chest/armpit release stats
+    chest_zone = (X > 0.10) & (X < 0.45) & (Y > 0.42) & (Y < 0.85) & (np.abs(Z) < 0.08)
+    arm_ids = np.array([B["FNu"], B["FNf"], B["FNp"], B["FFu"], B["FFf"], B["FFp"]], dtype=np.uint8)
+    arm_leak = float((np.isin(B4[chest_zone], arm_ids) * (wq[chest_zone] / 255.0)).sum(axis=1).mean()) if chest_zone.any() else 0.0
+    print(f"AUDIT Chest/Brisket Arm-Leak Mean Weight: {arm_leak:.4f} (target < 0.05)")
     render_turntable(X, Y, Z, COL, TURNTABLE_PNG)
 
 if __name__ == "__main__":

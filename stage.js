@@ -28,7 +28,7 @@ uniform float uBeat,uBlur,uFan;uniform vec4 uSway; /* hummingbird: wing phase, s
 uniform mat3 uRA,uRB;uniform vec3 uOA,uOB;uniform vec2 uPtr;
 uniform vec3 uLoA,uHiA,uTipA,uLoB,uHiB,uTipB;
 uniform vec4 uCat,uCatWake;
-uniform vec4 uCatBody[4];
+uniform vec4 uCatBody[5];
 uniform vec4 uCatTrail[8];
 out vec3 vC;out float vA;
 float h(float n){return fract(sin(n*12.9898)*43758.5453);}
@@ -77,8 +77,8 @@ vec3 act(int m,vec3 p,vec2 v,float id,inout vec3 n,out float fast){
     p.x+=bend*(.15+g*.17);p.z+=bend*sin(p.x*0.9+t*0.8)*0.04*gust;p.y-=bend*abs(g)*.055;
     vec2 pushXZ=vec2(0.0);
     float flatY=0.0;
-    /* Direct 3D collision against the panther's 4 live body/paw collider spheres */
-    for(int ci=0;ci<4;ci++){
+    /* Direct 3D collision against the panther's 5 live per-paw + body collider spheres */
+    for(int ci=0;ci<5;ci++){
       vec4 cb=uCatBody[ci];
       if(cb.w>0.001){
         vec2 d2=p.xz-cb.xy;float dist=length(d2)+1e-4;
@@ -103,7 +103,7 @@ vec3 act(int m,vec3 p,vec2 v,float id,inout vec3 n,out float fast){
       }
     }
     /* Strand-to-strand self-collision spacing pressure: parted strands push adjacent neighbors cleanly */
-    for(int ci=0;ci<4;ci++){
+    for(int ci=0;ci<5;ci++){
       vec4 cb=uCatBody[ci];
       if(cb.w>0.001){
         vec2 d2=p.xz-cb.xy;float dist=length(d2)+1e-4;
@@ -190,9 +190,23 @@ function target(sc){
   if(menu){var q=mobile?MENU.m:MENU.d;if(sc.mode!==5){p.x=q.x;p.y=q.y+(sc.mode===1?MENU.bird:0);p.s*=q.k}}
   return p;
 }
+var assetData=window.__studioAssetData=window.__studioAssetData||{};
+function decodeAssetParticles(name,buf){
+  if(name!=='tree'&&name!=='meadow')return;
+  var dv=new DataView(buf),cnt=(buf.byteLength/STRIDE)|0;
+  var pos=new Float32Array(cnt*3),nrm=new Float32Array(cnt*3);
+  var invP=3.0/32767.0,invN=1.0/127.0;
+  for(var i=0;i<cnt;i++){
+    var o=i*STRIDE,j=i*3;
+    pos[j]=dv.getInt16(o,true)*invP;pos[j+1]=dv.getInt16(o+2,true)*invP;pos[j+2]=dv.getInt16(o+4,true)*invP;
+    nrm[j]=dv.getInt8(o+8)*invN;nrm[j+1]=dv.getInt8(o+9)*invN;nrm[j+2]=dv.getInt8(o+10)*invN;
+  }
+  assetData[name]={pos:pos,nrm:nrm,count:cnt};
+}
 function load(name){
   if(bufs[name])return bufs[name];
   return bufs[name]=fetch('/forms/'+name+'.bin?v=3').then(function(r){if(!r.ok)throw 0;return r.arrayBuffer()}).then(function(b){
+    decodeAssetParticles(name,b);
     var g=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,g);gl.bufferData(gl.ARRAY_BUFFER,b,gl.STATIC_DRAW);return g;
   }).catch(function(e){delete bufs[name];throw e});
 }
@@ -221,7 +235,7 @@ function begin(item){
 var fly={x:0,y:0,z:0,vx:0,vy:0,vz:0,tx:0,ty:0,tz:0,yaw:0,vyaw:0,tyaw:0,roll:0,pitch:0,bx:0,bz:0,vbx:0,vbz:0,qx:0,qz:0,vqx:0,vqz:0,fan:0,beat:.6,wait:1.6,sip:0,calm:0};
 var bInt={active:false,phase:'idle',t:0,dur:1.2,nextIn:19+Math.random()*9,scale:1,ox:0,oy:0,p0:[0,0],p1:[0,0],p2:[0,0],p3:[0,0]};
 var catCol={x:0,z:0,r:0.9,w:0,wx:0,wz:0,wr:1.2,ww:0};
-var catBodyArr=new Float32Array(16);
+var catBodyArr=new Float32Array(20);
 var catTrailList=[];
 var catTrailTick=0;
 var lastMeadowVerify=null;
@@ -293,6 +307,20 @@ function projectTreeCaps(R,pl,asp,uScr){
   return {trunk:prList(TREE_CAPS.trunk),branches:TREE_CAPS.branches.map(prList),dragYaw:drag.yaw,dragPitch:drag.pitch,dragOn:drag.on,swayYaw:still?0:Math.sin(time*.31)*.1};
 }
 window.__studioTreeProject=function(){return lastTreeProj;};
+window.__studioTreeCaps=TREE_CAPS;
+window.__studioTreeProjectPoint=function(lx,ly,lz){
+  if(!B||B.sc.mode!==3)return null;
+  var asp=W/Math.max(1,H),uScr=menu?0:scroll*.6;
+  var R_t=rot(B.pl,B.sc);
+  var q=projectMeadowPoint(lx,ly,lz,R_t,B.pl,asp,uScr);
+  return {
+    sx:q.sx,sy:q.sy,w:q.w,
+    depth:Math.max(0.25,Math.min(1.65,(q.w-4.0)*0.42)),
+    scaleMul:Math.max(0.28,Math.min(1.35,5.2/Math.max(1.8,q.w))),
+    dragYaw:drag.yaw,dragPitch:drag.pitch,dragOn:drag.on,
+    swayYaw:still?0:Math.sin(time*.31)*.1
+  };
+};
 function startBirdInteract(){
   if(!B||B.sc.mode!==1||menu||still)return false;
   var si=window.__studioInteract;
@@ -429,14 +457,24 @@ function draw(now){
     }
     if(pm&&pm.active&&pm.localAnchor){
       var la=pm.localAnchor;
-      var cyL=Math.cos(la.localYaw||0),syL=Math.sin(la.localYaw||0);
-      var offs=[0.38,0.0,-0.38,0.58],rads=[0.46,0.54,0.48,0.38];
       var strL=Math.min(1.45,0.95+(pm.speed||0)*0.30);
-      for(var ci=0;ci<4;ci++){
-        catBodyArr[ci*4]=la.lx+offs[ci]*cyL;
-        catBodyArr[ci*4+1]=la.lz-offs[ci]*syL;
-        catBodyArr[ci*4+2]=rads[ci];
-        catBodyArr[ci*4+3]=strL;
+      if(pm.pawSpheres&&pm.pawSpheres.length>=5){
+        for(var ci=0;ci<5;ci++){
+          var ps=pm.pawSpheres[ci];
+          catBodyArr[ci*4]=ps.lx;
+          catBodyArr[ci*4+1]=ps.lz;
+          catBodyArr[ci*4+2]=ps.r;
+          catBodyArr[ci*4+3]=ps.str!==undefined?ps.str:strL;
+        }
+      }else{
+        var cyL=Math.cos(la.localYaw||0),syL=Math.sin(la.localYaw||0);
+        var offs=[0.38,0.0,-0.38,0.58,0.12],rads=[0.44,0.54,0.46,0.36,0.42];
+        for(var ci=0;ci<5;ci++){
+          catBodyArr[ci*4]=la.lx+offs[ci]*cyL;
+          catBodyArr[ci*4+1]=la.lz-offs[ci]*syL;
+          catBodyArr[ci*4+2]=rads[ci];
+          catBodyArr[ci*4+3]=strL;
+        }
       }
       var rpA=projectMeadowPoint(la.lx,la.ly!==undefined?la.ly:-0.90,la.lz,R_m,B.pl,asp,uScr);
       lastMeadowVerify={catScreen:[Math.round(pm.px||rpA.sx),Math.round(pm.py||rpA.sy)],reprojScreen:[Math.round(rpA.sx),Math.round(rpA.sy)],pixelError:Number(Math.hypot(rpA.sx-(pm.px||rpA.sx),rpA.sy-(pm.py||rpA.sy)).toFixed(3)),localXZ:[Number(la.lx.toFixed(3)),Number(la.lz.toFixed(3))],rWorld:0.54,anchored:true};
@@ -472,7 +510,7 @@ function draw(now){
         }
       }
     }else{
-      for(var ci=0;ci<4;ci++)catBodyArr[ci*4+3]*=Math.max(0,1-dt*6);
+      for(var ci=0;ci<5;ci++)catBodyArr[ci*4+3]*=Math.max(0,1-dt*6);
     }
     var trArr=new Float32Array(32);
     for(var ti=0;ti<Math.min(8,catTrailList.length);ti++){
