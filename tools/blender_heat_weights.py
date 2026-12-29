@@ -9,7 +9,7 @@ in_npz = args[0]
 out_npz = args[1]
 
 data = np.load(in_npz)
-rest = data["rest"]  # (38, 3)
+rest = data["rest"]  # (44, 3)
 
 B = dict(
     pelvis=0,
@@ -23,8 +23,11 @@ B = dict(
     FFs=24, FFu=25, FFf=26, FFp=27,
     RNh=28, RNt=29, RNs=30, RNk=31, RNp=32,
     RFh=33, RFt=34, RFs=35, RFk=36, RFp=37,
+    # 6 real anatomical Ribcage + Sternum bones branching off thoracic spine
+    ribCage1=38, ribCage2=39, ribCage3=40, sternum=41, ribNear=42, ribFar=43,
 )
-NAMES = [None] * 38
+NB = 44
+NAMES = [None] * NB
 for k, v in B.items():
     NAMES[v] = k
 
@@ -36,6 +39,7 @@ PARENTS = [
     6, 24, 25, 26,
     0, 28, 29, 30, 31,
     0, 33, 34, 35, 36,
+    3, 4, 5, 6, 4, 4,
 ]
 
 PRIMARY_CHILD = {}
@@ -46,6 +50,16 @@ for i in range(1, 38):
 PRIMARY_CHILD[0] = B["lumbar1"]
 PRIMARY_CHILD[6] = B["neck1"]
 PRIMARY_CHILD[9] = -1
+
+# Explicit downward anatomical bone tails for the 6 ribcage & sternum bones (in world coords)
+RIB_TAIL_OFFSET = {
+    B["ribCage1"]: Vector((-0.02, -0.25, 0.0)),
+    B["ribCage2"]: Vector(( 0.00, -0.28, 0.0)),
+    B["ribCage3"]: Vector(( 0.02, -0.29, 0.0)),
+    B["sternum"]:  Vector(( 0.03, -0.29, 0.0)),
+    B["ribNear"]:  Vector(( 0.01, -0.23, 0.0)),
+    B["ribFar"]:   Vector(( 0.01, -0.23, 0.0)),
+}
 
 def clear_scene():
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -58,13 +72,14 @@ def build_armature():
     bpy.ops.object.mode_set(mode='EDIT')
 
     ebones = []
-    for i in range(38):
+    for i in range(NB):
         eb = arm_data.edit_bones.new(NAMES[i])
         h = Vector((float(rest[i, 0]), float(rest[i, 1]), float(rest[i, 2])))
         eb.head = h
         if i == B["jaw"]:
-            # Jaw extends cleanly down-and-forward from TMJ hinge to lower jaw tip / lower canines
             eb.tail = h + Vector((0.15, -0.06, 0.0))
+        elif i in RIB_TAIL_OFFSET:
+            eb.tail = h + RIB_TAIL_OFFSET[i]
         else:
             c = PRIMARY_CHILD.get(i, -1)
             if c >= 0:
@@ -82,7 +97,7 @@ def build_armature():
                     eb.tail = h + Vector((0.10, 0.0, 0.0))
         ebones.append(eb)
 
-    for i in range(1, 38):
+    for i in range(1, NB):
         ebones[i].parent = ebones[PARENTS[i]]
 
     bpy.ops.object.mode_set(mode='OBJECT')
@@ -149,27 +164,29 @@ arm = build_armature()
 def v3(idx):
     return Vector((float(rest[idx, 0]), float(rest[idx, 1]), float(rest[idx, 2])))
 
-# 1. Build ONE SINGLE UNIFIED watertight solid-shell panther body (torso + neck + head + all 4 legs cleanly separated in +-Z!)
+# 1. Build ONE SINGLE UNIFIED watertight solid-shell panther body (torso + ribcage/sternum + neck + head + all 4 legs)
 parts = [
-    # Torso + Neck + Head (thick muscular container)
+    # Torso + Ribcage/Chest + Neck + Head
     make_lofted_tube("Torso",
         [v3(B["pelvis"]) - Vector((0.12, 0.04, 0)), v3(B["pelvis"]), v3(B["lumbar1"]), v3(B["lumbar2"]),
-         v3(B["rib1"]), v3(B["rib2"]), v3(B["rib3"]), v3(B["chest"]), v3(B["neck1"]), v3(B["neck2"]),
+         v3(B["rib1"]) - Vector((0, 0.05, 0)), v3(B["rib2"]) - Vector((0, 0.07, 0)),
+         v3(B["rib3"]) - Vector((0, 0.08, 0)), v3(B["chest"]) - Vector((0, 0.08, 0)),
+         v3(B["neck1"]), v3(B["neck2"]),
          v3(B["head"]), v3(B["head"]) + Vector((0.18, -0.02, 0))],
-        [0.19, 0.23, 0.21, 0.22, 0.25, 0.27, 0.28, 0.27, 0.19, 0.17, 0.17, 0.12],
-        [0.23, 0.29, 0.24, 0.25, 0.29, 0.30, 0.31, 0.31, 0.23, 0.21, 0.21, 0.13], 22, 5),
+        [0.19, 0.23, 0.21, 0.22, 0.27, 0.30, 0.31, 0.30, 0.19, 0.17, 0.17, 0.12],
+        [0.23, 0.29, 0.24, 0.25, 0.28, 0.29, 0.29, 0.28, 0.23, 0.21, 0.21, 0.13], 22, 5),
 
-    # Front-Near leg (joins smoothly into chest/shoulder at z=+0.145, never touches FF!)
+    # Front-Near leg (lateral shoulder socket at z=+0.16 so ribcage/sternum stays clean in the middle!)
     make_lofted_tube("FN",
-        [v3(B["chest"]) + Vector((0.0, -0.08, +0.145)), v3(B["FNs"]), v3(B["FNu"]), v3(B["FNf"]), v3(B["FNp"])],
-        [0.13, 0.115, 0.095, 0.072, 0.065],
-        [0.12, 0.110, 0.090, 0.068, 0.062], 16, 4),
+        [v3(B["FNs"]) + Vector((-0.02, 0.06, 0.01)), v3(B["FNs"]), v3(B["FNu"]), v3(B["FNf"]), v3(B["FNp"])],
+        [0.11, 0.105, 0.090, 0.070, 0.064],
+        [0.10, 0.098, 0.085, 0.066, 0.060], 16, 4),
 
-    # Front-Far leg (joins smoothly into chest/shoulder at z=-0.145)
+    # Front-Far leg (lateral shoulder socket at z=-0.16)
     make_lofted_tube("FF",
-        [v3(B["chest"]) + Vector((-0.10, -0.09, -0.145)), v3(B["FFs"]), v3(B["FFu"]), v3(B["FFf"]), v3(B["FFp"])],
-        [0.125, 0.110, 0.090, 0.068, 0.062],
-        [0.115, 0.105, 0.086, 0.065, 0.060], 16, 4),
+        [v3(B["FFs"]) + Vector((-0.02, 0.06, -0.01)), v3(B["FFs"]), v3(B["FFu"]), v3(B["FFf"]), v3(B["FFp"])],
+        [0.105, 0.100, 0.086, 0.066, 0.060],
+        [0.095, 0.094, 0.082, 0.064, 0.058], 16, 4),
 
     # Rear-Near leg (joins smoothly into pelvis/haunch at z=+0.155)
     make_lofted_tube("RN",
@@ -184,7 +201,6 @@ parts = [
         [0.12, 0.112, 0.094, 0.074, 0.060, 0.056], 16, 4),
 ]
 
-# Join all body+leg tubes into ONE object and Voxel Remesh into ONE SINGLE seamless manifold watertight solid panther!
 bpy.ops.object.select_all(action='DESELECT')
 for o in parts:
     o.select_set(True)
@@ -194,21 +210,21 @@ bpy.ops.object.join()
 
 remesh = body_obj.modifiers.new("VoxelRemesh", 'REMESH')
 remesh.mode = 'VOXEL'
-remesh.voxel_size = 0.024
+remesh.voxel_size = 0.015
 remesh.use_smooth_shade = True
 bpy.ops.object.modifier_apply(modifier="VoxelRemesh")
 
-# Light Laplacian smooth so armpit & hip sockets are silky organic creases!
 sm = body_obj.modifiers.new("Smooth", 'SMOOTH')
 sm.factor = 0.5
 sm.iterations = 4
 bpy.ops.object.modifier_apply(modifier="Smooth")
 
-print(f"Unified Voxel-Remeshed Solid Panther Shell: {len(body_obj.data.vertices)} verts, {len(body_obj.data.polygons)} polys")
+print(f"Unified 44-Bone Solid Panther Shell: {len(body_obj.data.vertices)} verts, {len(body_obj.data.polygons)} polys")
 
-# Disable tail, jaw, ear bones during unified body+legs heat bind so they never bleed into torso/hips!
+# Enable spine + 6 ribcage/sternum bones + 4 legs; disable tail, jaw, ear bones during unified body bind
 body_bones = set(
     [B["pelvis"], B["lumbar1"], B["lumbar2"], B["rib1"], B["rib2"], B["rib3"], B["chest"], B["neck1"], B["neck2"], B["head"]] +
+    [B["ribCage1"], B["ribCage2"], B["ribCage3"], B["sternum"], B["ribNear"], B["ribFar"]] +
     [B["FNs"], B["FNu"], B["FNf"], B["FNp"], B["FFs"], B["FFu"], B["FFf"], B["FFp"]] +
     [B["RNh"], B["RNt"], B["RNs"], B["RNk"], B["RNp"], B["RFh"], B["RFt"], B["RFs"], B["RFk"], B["RFp"]]
 )
@@ -221,11 +237,21 @@ arm.select_set(True)
 bpy.context.view_layer.objects.active = arm
 bpy.ops.object.parent_set(type='ARMATURE_AUTO')
 
+# Catmull-Clark Subsurf (levels=2) on the bound master shell -> ~400,000-500,000 polys with ultra-smooth subdivided bone weights!
+bpy.ops.object.select_all(action='DESELECT')
+body_obj.select_set(True)
+bpy.context.view_layer.objects.active = body_obj
+sub = body_obj.modifiers.new("MasterSubsurf", 'SUBSURF')
+sub.levels = 2
+sub.render_levels = 2
+bpy.ops.object.modifier_apply(modifier="MasterSubsurf")
+print(f"High-Res Hidden Master Solid Shell (post-Subsurf): {len(body_obj.data.vertices)} verts, {len(body_obj.data.polygons)} polys")
+
 bpy.ops.object.select_all(action='DESELECT')
 body_obj.select_set(True)
 bpy.context.view_layer.objects.active = body_obj
 bpy.ops.object.mode_set(mode='WEIGHT_PAINT')
-bpy.ops.object.vertex_group_smooth(group_select_mode='ALL', factor=0.55, repeat=8, expand=0.0)
+bpy.ops.object.vertex_group_smooth(group_select_mode='ALL', factor=0.55, repeat=4, expand=0.0)
 bpy.ops.object.vertex_group_limit_total(group_select_mode='ALL', limit=2)
 bpy.ops.object.vertex_group_normalize_all(group_select_mode='ALL', lock_active=False)
 bpy.ops.object.mode_set(mode='OBJECT')
@@ -252,9 +278,11 @@ def extract_weights(mesh_obj, fallback_bid):
     return pos, b0, b1, bw
 
 body_pos, body_b0, body_b1, body_bw = extract_weights(body_obj, B["pelvis"])
-print(f"Unified Body Heat Weights: {len(body_pos)} verts, active bones={len(set(body_b0.tolist())|set(body_b1.tolist()))}")
+rib_set = {B["ribCage1"], B["ribCage2"], B["ribCage3"], B["sternum"], B["ribNear"], B["ribFar"]}
+n_rib = sum(1 for a, b in zip(body_b0.tolist(), body_b1.tolist()) if a in rib_set or b in rib_set)
+print(f"Unified Body Heat Weights: {len(body_pos)} verts, active bones={len(set(body_b0.tolist())|set(body_b1.tolist()))}, ribcage_verts={n_rib}")
 
-# 2. Build dedicated watertight Tail tube (exact S-curve all the way to real tip!) and bind with ARMATURE_AUTO
+# 2. Dedicated watertight Tail tube
 tail_obj = make_lofted_tube("TailShell",
     [v3(B["pelvis"]), v3(B["tail0"]), v3(B["tail1"]), v3(B["tail2"]), v3(B["tail3"]), v3(B["tail4"]), v3(B["tail5"]), v3(B["tail6"])],
     [0.095, 0.082, 0.068, 0.058, 0.052, 0.046, 0.040, 0.032],
@@ -283,4 +311,4 @@ print(f"Tail Heat Weights: {len(tail_pos)} verts, bones={sorted(set(tail_b0.toli
 np.savez(out_npz,
     body_pos=body_pos, body_b0=body_b0, body_b1=body_b1, body_bw=body_bw,
     tail_pos=tail_pos, tail_b0=tail_b0, tail_b1=tail_b1, tail_bw=tail_bw)
-print("Saved unified Blender heat weights to", out_npz)
+print("Saved 44-bone unified Blender heat weights to", out_npz)

@@ -33,7 +33,8 @@ h3{font-weight:650;font-size:1.25rem;line-height:1.3}
 
 #stage{position:fixed;inset:0;width:100%;height:100vh;height:100lvh;z-index:0;pointer-events:none;opacity:0;transition:opacity .6s}
 .stage-on #stage{opacity:1}
-main{position:relative;z-index:1;transition:opacity .2s}
+main{position:relative;z-index:2;transition:opacity .2s}
+[data-page=home] main{z-index:1}
 main.leaving,.menu-open main,.menu-open .bar{opacity:0}
 .menu-open{overflow:hidden}
 

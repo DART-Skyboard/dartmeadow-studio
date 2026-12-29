@@ -272,7 +272,7 @@ function projectTreeCaps(R,pl,asp,uScr){
       return {sx:q.sx,sy:q.sy,rPx:Math.max(8,rPx),w:q.w};
     });
   }
-  return {trunk:prList(TREE_CAPS.trunk),branches:TREE_CAPS.branches.map(prList)};
+  return {trunk:prList(TREE_CAPS.trunk),branches:TREE_CAPS.branches.map(prList),dragYaw:drag.yaw,dragPitch:drag.pitch,dragOn:drag.on,swayYaw:still?0:Math.sin(time*.31)*.1};
 }
 window.__studioTreeProject=function(){return lastTreeProj;};
 function startBirdInteract(){

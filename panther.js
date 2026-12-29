@@ -28,16 +28,18 @@ var B={
   FNs:20,FNu:21,FNf:22,FNp:23,
   FFs:24,FFu:25,FFf:26,FFp:27,
   RNh:28,RNt:29,RNs:30,RNk:31,RNp:32,
-  RFh:33,RFt:34,RFs:35,RFk:36,RFp:37
+  RFh:33,RFt:34,RFs:35,RFk:36,RFp:37,
+  ribCage1:38,ribCage2:39,ribCage3:40,sternum:41,ribNear:42,ribFar:43
 };
-var NB=38;
+var NB=44;
 var parent=[
   -1, 0,1, 2,3,4, 5, 6,7, 8, 9,9,9,
   0,13,14,15,16,17,18,
   6,20,21,22,
   6,24,25,26,
   0,28,29,30,31,
-  0,33,34,35,36
+  0,33,34,35,36,
+  3,4,5,6,4,4
 ];
 var rest=new Float32Array(NB*3);
 
@@ -117,7 +119,7 @@ layout(location=2) in vec3 aC;
 layout(location=3) in vec2 aB;
 layout(location=4) in float aW;
 layout(location=5) in float aS;
-uniform mat4 uBone[38];
+uniform mat4 uBone[44];
 uniform float uScaleP;
 uniform vec2 uView;
 uniform vec2 uOrg;
@@ -204,7 +206,7 @@ gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
 gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
 
 /* Fetch binary cloud (v12: full 3D muscular breadth, 38-bone dense spine, seamless solid-shell & kink-free tail) */
-var binUrl='/forms/panther.bin?v=21';
+var binUrl='/forms/panther.bin?v=22';
 fetch(binUrl).then(function(r){if(!r.ok)throw new Error('panther.bin '+r.status);return r.arrayBuffer()}).then(function(buf){
   var dv=new DataView(buf);
   var magic=dv.getUint32(0,true);
@@ -213,6 +215,7 @@ fetch(binUrl).then(function(r){if(!r.ok)throw new Error('panther.bin '+r.status)
   SCALE_P=dv.getFloat32(8,true);
   var restOff=16;
   for(var i=0;i<NB*3;i++)rest[i]=dv.getFloat32(restOff+i*4,true);
+  computeTailRestAngles();
   var dataOff=restOff+NB*3*4;
   var vertBytes=new Uint8Array(buf,dataOff,TOTAL*16);
 
@@ -236,11 +239,11 @@ fetch(binUrl).then(function(r){if(!r.ok)throw new Error('panther.bin '+r.status)
 
 /* ---------------- Real Big-Cat Audio Engine (preloaded real recordings via Web Audio + HTMLAudio fallback) ---------------- */
 var SOUND_FILES={
-  growl:['/sounds/panther_growl_1.mp3?v=21','/sounds/panther_growl_2.mp3?v=21'],
-  snarl:['/sounds/panther_growl_2.mp3?v=21'],
-  rumble:['/sounds/panther_growl_1.mp3?v=21']
+  growl:['/sounds/panther_growl_1.mp3?v=22','/sounds/panther_growl_2.mp3?v=22'],
+  snarl:['/sounds/panther_growl_2.mp3?v=22'],
+  rumble:['/sounds/panther_growl_1.mp3?v=22']
 };
-var ALL_SOUND_URLS=['/sounds/panther_growl_1.mp3?v=21','/sounds/panther_growl_2.mp3?v=21'];
+var ALL_SOUND_URLS=['/sounds/panther_growl_1.mp3?v=22','/sounds/panther_growl_2.mp3?v=22'];
 var audioCtx=null;
 var rawAudio={};
 var decodedAudio={};
@@ -363,7 +366,7 @@ var shoulderLiftL=0,shoulderLiftR=0; /* alternating shoulder-blade glide while c
 
 /* ---------------- 35-Clip Mocap/Keyframe Library & Seamless Cross-Fade Blender ---------------- */
 var CLIP_LIB=null;
-fetch('/forms/panther_clips.json?v=21').then(function(r){if(!r.ok)throw new Error('clips '+r.status);return r.json()}).then(function(j){
+fetch('/forms/panther_clips.json?v=22').then(function(r){if(!r.ok)throw new Error('clips '+r.status);return r.json()}).then(function(j){
   CLIP_LIB=j&&j.clips?j.clips:null;
 }).catch(function(){});
 
@@ -473,6 +476,18 @@ var tailMotifT=0;
 var TAIL_MOTIFS=['swirl_cw','swirl_ccw','figure8','lazy_curl','sweeping_wave'];
 var tailPitch=new Float32Array(7);
 var tailYaw=new Float32Array(7);
+var tailRestAng=new Float32Array(7);
+function computeTailRestAngles(){
+  for(var t=0;t<7;t++){
+    var i0=B.tail0+t;
+    var i1=(t<6)?(B.tail0+t+1):i0;
+    if(t<6){
+      tailRestAng[t]=Math.atan2(rest[i1*3+1]-rest[i0*3+1],rest[i1*3]-rest[i0*3]);
+    }else{
+      tailRestAng[t]=tailRestAng[5];
+    }
+  }
+}
 
 function setTailMood(m){
   tailMood=m;
@@ -483,58 +498,77 @@ function updateTail(dt){
     tailMotif=TAIL_MOTIFS[(Math.random()*TAIL_MOTIFS.length)|0];
     tailMotifT=3.2+Math.random()*3.4;
   }
-  var damp=Math.min(1,dt*6.2);
+  var damp=Math.min(1,dt*5.8);
   var curve=pose.spineCurve;
   var rear=pose.rear;
   var lie=pose.lie;
+  var onBranch=(state==='tree'&&tree.phase==='lounge');
+  var isFast=(state==='tree'&&(tree.phase==='sprint_to_tree'||tree.phase==='sprint_back'))||(state==='transition'&&trans.phase==='move');
+  var prevCum=0;
   for(var t=0;t<7;t++){
     var u=t/6;
-    var tp=0,ty=0;
-    if(tailMood==='alert'){
-      /* Taut raised/horizontal root (tail0..tail3) with sharp tense hooked tip (tail4..tail6) */
-      if(t<4){
-        tp=0.14*(1-u*0.4)+Math.sin(time*11-t*0.5)*0.025;
-        ty=Math.sin(time*9-t*0.4)*0.03-curve*0.10;
-      }else{
-        tp=0.28+Math.sin(time*15-t*0.9)*0.11;
-        ty=Math.sin(time*13-t*0.8)*0.16-curve*0.12;
-      }
+    var wantAng=tailRestAng[t]; /* world sagittal angle: PI = straight horizontal -X, PI+a = drooping DOWN, PI-a = curling UP */
+    var ty=0;
+    if(onBranch){
+      /* Relaxed feline tail hanging & swaying gracefully DOWNWARD below the tree branch! */
+      var phB=time*1.35-t*0.52;
+      wantAng=Math.PI+lerp(0.55,1.42,u)+Math.sin(phB)*(0.08+0.12*u);
+      ty=Math.sin(phB*0.75)*(0.12+0.16*u)-curve*(0.08+t*0.02);
+    }else if(isFast){
+      /* Sleek 100% straight horizontal counterbalance tail during explosive sprints & leaps! */
+      var phF=time*4.2-t*0.48;
+      wantAng=Math.PI+0.08*(1-u)+Math.sin(phF)*(0.05+0.07*u);
+      ty=Math.sin(phF*0.8)*(0.07+0.10*u)-curve*(0.08+t*0.02);
+    }else if(tailMood==='alert'){
+      /* Taut horizontal trailing root with tense flicking tip */
+      wantAng=Math.PI+0.12*(1-u)-(t>=4?0.35*(u-0.5):0)+Math.sin(time*11-t*0.6)*(t>=4?0.12:0.03);
+      ty=Math.sin(time*10-t*0.5)*(t>=4?0.18:0.04)-curve*0.10;
     }else if(tailMood==='stalk'){
-      /* Low sleek trailing sweep with slow hypnotic horizontal S-wave & tip twitch */
-      var phS=time*1.9-t*0.62;
-      tp=(t<3?-0.10:0.05)+Math.sin(phS)*0.055*(0.4+u);
-      ty=Math.sin(phS*0.95)*(0.08+0.14*u)+(t>=5?Math.sin(time*6.2+t)*0.07:0)-curve*(0.10+t*0.02);
+      /* Low drooping stalking sweep below haunches with gentle upturned tip */
+      var phS=time*1.8-t*0.58;
+      wantAng=Math.PI+lerp(0.68,-0.18,u)+Math.sin(phS)*(0.07+0.09*u);
+      ty=Math.sin(phS*0.95)*(0.10+0.16*u)+(t>=5?Math.sin(time*5.8+t)*0.08:0)-curve*(0.10+t*0.02);
     }else if(tailMood==='play'){
-      /* Playful high sweeping 3D helical swirls, figure-8 loops & bouncy tip */
-      var phP=time*2.9-t*0.58;
+      /* Playful sweeping upward curl + 3D helical swirl */
+      var phP=time*2.6-t*0.56;
       var dirP=(tailMotif==='swirl_ccw'?-1:1);
-      tp=0.14*(1-u*0.35)+Math.sin(phP)*(0.12+0.14*u);
-      ty=Math.cos(phP*0.85)*dirP*(0.14+0.16*u)-curve*(0.12+t*0.02);
+      wantAng=Math.PI-lerp(0.15,1.05,u)+Math.sin(phP)*(0.14+0.16*u);
+      ty=Math.cos(phP*0.85)*dirP*(0.16+0.18*u)-curve*(0.12+t*0.02);
     }else{
-      /* Idle / prowl / lounge: randomized 3D motifs flowing smoothly in any direction */
-      var phI=time*1.85-t*0.60;
-      if(tailMotif==='swirl_cw'||tailMotif==='swirl_ccw'){
+      /* Idle / prowl / lounge: full-range 3D motifs (droop down, flat sweep, curl up, figure-8, swirl) */
+      var phI=time*1.65-t*0.55;
+      if(lie>0.35){
+        /* Curled resting tail drooping smoothly alongside/below the body */
+        wantAng=Math.PI+lerp(0.42,0.88,u)+Math.sin(phI*0.7)*(0.06+0.08*u);
+        ty=(headingDir>=0?-1:1)*0.18*(0.3+u)+Math.sin(phI*0.6)*(0.08+0.10*u);
+      }else if(tailMotif==='swirl_cw'||tailMotif==='swirl_ccw'){
         var sgn=tailMotif==='swirl_cw'?1:-1;
-        tp=Math.sin(phI)*(0.09+0.11*u)+(lie?0.06*u:0);
-        ty=Math.cos(phI)*sgn*(0.10+0.13*u);
+        wantAng=Math.PI+0.25*(1-u)+Math.sin(phI)*(0.24+0.28*u);
+        ty=Math.cos(phI)*sgn*(0.16+0.18*u);
       }else if(tailMotif==='figure8'){
-        tp=Math.sin(phI*2.0)*(0.07+0.09*u);
-        ty=Math.sin(phI)*(0.12+0.14*u);
+        wantAng=Math.PI+0.32*(1-u)+Math.sin(phI*2.0)*(0.18+0.20*u);
+        ty=Math.sin(phI)*(0.16+0.18*u);
       }else if(tailMotif==='lazy_curl'){
-        tp=(t<3?-0.05:0.14)+Math.sin(phI*0.75)*(0.06+0.08*u);
-        ty=Math.sin(phI*0.6)*(0.08+0.10*u);
+        /* Classic low feline J-curve: droops down from base, gently lifts at tip */
+        wantAng=Math.PI+lerp(0.75,-0.25,u)+Math.sin(phI*0.75)*(0.08+0.10*u);
+        ty=Math.sin(phI*0.6)*(0.10+0.12*u);
       }else{
-        tp=Math.sin(phI*1.15)*(0.08+0.10*u);
-        ty=Math.sin(phI*0.7+0.8)*(0.11+0.12*u);
+        /* Relaxed horizontal-to-low trailing wave */
+        wantAng=Math.PI+lerp(0.35,0.55,u)+Math.sin(phI*1.1)*(0.14+0.16*u);
+        ty=Math.sin(phI*0.7+0.8)*(0.13+0.15*u);
       }
       ty-=curve*(0.10+t*0.02);
     }
     if(rear>0.05){
       /* Natural downward counterbalance when rearing on hind legs */
-      tp-=rear*(t<3?0.18:0.06);
+      wantAng+=rear*(0.55*(1-u*0.3));
     }
-    tp=clamp(tp,-0.46,0.46);
-    ty=clamp(ty,-0.42,0.42);
+    /* Convert desired world sagittal angle to exact rest-pose-canceling local pitch delta! */
+    var cumNeed=wrapAng(wantAng-tailRestAng[t]);
+    var tp=wrapAng(cumNeed-prevCum);
+    prevCum=cumNeed;
+    tp=clamp(tp,-1.18,1.18);
+    ty=clamp(ty,-0.48,0.48);
     tailPitch[t]+=(tp-tailPitch[t])*damp;
     tailYaw[t]+=(ty-tailYaw[t])*damp;
   }
@@ -709,6 +743,15 @@ function applyPose(){
   qsetEuler(B.jaw,     0, -pose.jaw*0.50);
   qsetEuler(B.earN,    earTwitchN*0.35, -pose.ear*0.45+Math.sin(time*2.3)*0.03+earTwitchN*0.28);
   qsetEuler(B.earF,   -earTwitchF*0.35, -pose.ear*0.45+Math.sin(time*2.1+1)*0.03+earTwitchF*0.28);
+  /* 6 anatomical ribcage + sternum bones: locked to thoracic spine with subtle living breath & gentle arm-flex */
+  var ribBr=Math.sin(time*1.38)*0.022*(1-rear*0.4);
+  var armFlex=(shoulderLiftL+shoulderLiftR)*0.65;
+  qsetEuler(B.ribCage1, 0,  ribBr*0.85+arch*0.04);
+  qsetEuler(B.ribCage2, 0,  ribBr*1.10+arch*0.05);
+  qsetEuler(B.ribCage3, 0,  ribBr*1.15+armFlex*0.5);
+  qsetEuler(B.sternum,  0,  ribBr*0.90+armFlex*0.75);
+  qsetEuler(B.ribNear,  shoulderLiftL*0.45, ribBr*1.05);
+  qsetEuler(B.ribFar,  -shoulderLiftR*0.45, ribBr*1.05);
 
   /* Smooth FK mood-driven 3D tail */
   for(var t=0;t<7;t++){
@@ -1471,7 +1514,18 @@ function updateBehavior(dt){
     }
   }
 
-  /* ---------- /studio/ 3D VOLUMETRIC TREE CLIMBING & BRANCH LOUNGING ---------- */
+  /* Helper: sample live 3D tree capsule polyline with exact local tangent slope angle */
+  function sampleTreePolySlope(pts,u){
+    var p0=sampleTreePoly(pts,clamp(u-0.06,0,1));
+    var p1=sampleTreePoly(pts,clamp(u+0.06,0,1));
+    var pc=sampleTreePoly(pts,u);
+    var dx=p1.sx-p0.sx,dy=p1.sy-p0.sy;
+    pc.angle=Math.atan2(dy,dx);
+    pc.dx=dx;pc.dy=dy;
+    return pc;
+  }
+
+  /* ---------- /studio/ 3D VOLUMETRIC TREE CLIMBING & RIGGED BRANCH PARENTING ---------- */
   if(state==='tree'){
     tree.t+=dt;
     var tu=clamp(tree.t/Math.max(0.1,tree.dur),0,1);
@@ -1538,28 +1592,51 @@ function updateBehavior(dt){
       setTailMood('stalk');
       var tpLiveB=window.__studioTreeProject&&window.__studioTreeProject();
       var brPts=(tpLiveB&&tpLiveB.branches)?tpLiveB.branches[tree.branchIdx]:tree.branchPts;
-      var bPt=sampleTreePoly(brPts,su);
+      var targetU=0.78;
+      var bPt=sampleTreePolySlope(brPts,su*targetU);
       px=bPt.sx;
-      py=bPt.sy-bPt.rPx*0.32;
+      py=bPt.sy-bPt.rPx*0.30;
       ground=py;
       depthZ=lerp(1.58,1.45,su);
-      headingDir=tree.branchX<tree.forkX?-1:1;
-      pose.yaw+=wrapAng(headingYaw(headingDir)-pose.yaw)*Math.min(1,dt*6);
-      pose.pitch=lerp(0.45,0.08,su);
+      headingDir=bPt.dx<0?-1:1;
+      var treeYawOff=(tpLiveB?(tpLiveB.dragYaw||0)*0.85:0);
+      pose.yaw+=wrapAng(headingYaw(headingDir)+treeYawOff-pose.yaw)*Math.min(1,dt*7);
+      var slopeP=clamp(headingDir>=0?-bPt.angle:wrapAng(bPt.angle+Math.PI),-0.58,0.58);
+      pose.pitch+=(slopeP-pose.pitch)*Math.min(1,dt*8);
       pose.spineCurve*=0.85;
       gait(dt,true,1.15);
-      if(tu>=1){tree.branchX=px;tree.branchY=py;tree.phase='lounge';tree.t=0;tree.dur=4.4;}
+      if(tu>=1){
+        tree.branchU=targetU;tree.branchX=px;tree.branchY=py;
+        tree.prevBx=px;tree.prevBy=py;tree.bVx=0;tree.bVy=0;
+        tree.phase='lounge';tree.t=0;tree.dur=4.8;
+      }
       return;
     }
     if(tree.phase==='lounge'){
       setTailMood('idle');
-      px=tree.branchX;py=tree.branchY;ground=py;
-      depthZ=1.45;
-      /* Face back toward the /studio/ text while surveying from the branch! */
+      /* Live rigged branch parenting: stays locked onto the branch when tree sways or is manually orbited! */
+      var tpLiveL=window.__studioTreeProject&&window.__studioTreeProject();
+      var brPtsL=(tpLiveL&&tpLiveL.branches)?tpLiveL.branches[tree.branchIdx]:tree.branchPts;
+      var bPtL=sampleTreePolySlope(brPtsL,tree.branchU||0.78);
+      var newBx=bPtL.sx,newBy=bPtL.sy-bPtL.rPx*0.28;
+      if(tree.prevBx!==undefined){
+        tree.bVx=clamp((newBx-tree.prevBx)/Math.max(0.008,dt),-420,420);
+        tree.bVy=clamp((newBy-tree.prevBy)/Math.max(0.008,dt),-420,420);
+      }
+      tree.prevBx=newBx;tree.prevBy=newBy;
+      px=newBx;py=newBy;ground=py;
+      var wDepth=(bPtL.w&&isFinite(bPtL.w))?clamp((bPtL.w-3.0)*0.18,-0.25,0.28):0;
+      depthZ=clamp(1.45+wDepth,1.18,1.72);
       headingDir=-1;
-      pose.yaw+=wrapAng(headingYaw(headingDir)-pose.yaw)*Math.min(1,dt*4.5);
-      var lk=smoothstep(Math.min(1,tree.t/0.75))*(tree.t>tree.dur-0.65?smoothstep((tree.dur-tree.t)/0.65):1);
-      pose.pitch*=0.85;pose.spineArch*=0.85;pose.spineCurve*=0.85;pose.walkSway*=0.85;
+      var orbitYaw=(tpLiveL?((tpLiveL.dragYaw||0)+(tpLiveL.swayYaw||0)*0.6):0);
+      pose.yaw+=wrapAng(headingYaw(headingDir)+orbitYaw*0.85-pose.yaw)*Math.min(1,dt*8);
+      var lk=smoothstep(Math.min(1,tree.t/0.75))*(tree.t>tree.dur-0.60?smoothstep((tree.dur-tree.t)/0.60):1);
+      /* Contour body pitch & spine naturally along the exact live branch slope angle! */
+      var branchSlope=clamp(wrapAng(bPtL.angle+Math.PI),-0.56,0.56);
+      pose.pitch+=(branchSlope*0.88-pose.pitch)*Math.min(1,dt*8);
+      pose.spineArch+=(-0.10*lk-pose.spineArch)*Math.min(1,dt*6);
+      pose.spineCurve+=(0.30*lk-pose.spineCurve)*Math.min(1,dt*5);
+      pose.walkSway*=0.85;
       if(tree.loungeSit){
         pose.sit=lk;pose.lie*=0.85;
         pose.rootY=lerp(0.77,0.52,lk);
@@ -1571,22 +1648,41 @@ function updateBehavior(dt){
       }
       pose.headYaw=Math.sin(tree.t*1.1)*0.34*lk;
       pose.headPitch=-0.10+Math.sin(tree.t*0.8)*0.08*lk;
-      if(tu>=1){tree.phase='descend';tree.t=0;tree.dur=0.88;tree.x0=px;tree.y0=py;}
+      if(tu>=1){
+        tree.phase='descend';tree.t=0;
+        tree.x0=px;tree.y0=py;
+        var gPxD=Math.max(950,scale*14.4);
+        var topYD=Math.min(py,tree.baseY)-28;
+        var hUpD=Math.max(8,py-topYD),hDnD=Math.max(12,tree.baseY-topYD);
+        tree.gPx=gPxD;
+        tree.vy0=-Math.sqrt(2*gPxD*hUpD)+(tree.bVy||0)*0.22;
+        tree.dur=clamp(Math.sqrt(2*hUpD/gPxD)+Math.sqrt(2*hDnD/gPxD),0.32,0.72);
+        tree.landX=clamp(tree.baseX-40+(tree.bVx||0)*0.22,scale*0.6,W-scale*0.6);
+      }
       return;
     }
     if(tree.phase==='descend'){
       setTailMood('play');
       allowLowFeet=true;
       pose.sit*=0.8;pose.lie*=0.8;
-      px=lerp(tree.x0,tree.baseX-40,su);
-      py=lerp(tree.y0,tree.baseY,su)-Math.sin(tu*Math.PI)*42;
+      var gPxD2=tree.gPx||Math.max(950,scale*14.4);
+      var vy0D=tree.vy0!==undefined?tree.vy0:-220;
+      px=lerp(tree.x0,tree.landX||tree.baseX-40,tu);
+      py=tree.y0+vy0D*tree.t+0.5*gPxD2*tree.t*tree.t;
+      if(tu>=0.96)py=lerp(py,tree.baseY,(tu-0.96)/0.04);
       ground=py;
       depthZ=lerp(1.45,1.38,su);
       headingDir=-1;
       pose.yaw=headingYaw(-1);
-      pose.pitch=-0.38*Math.sin(tu*Math.PI);
+      var vyNow=vy0D+gPxD2*tree.t;
+      pose.pitch=clamp(-Math.atan2(vyNow,Math.max(80,Math.abs((tree.landX||tree.baseX)-tree.x0)/Math.max(0.2,tree.dur)))*0.52,-0.42,0.34);
+      pose.spineArch=tu<0.32?-0.18:0.34*smoothstep((tu-0.28)/0.45);
       setFeetLeap(tu);
-      if(tu>=1){tree.phase='sprint_back';tree.t=0;tree.dur=1.25;tree.x0=px;tree.y0=py;}
+      if(tu>=1){
+        triggerLandImpulse(clamp(vyNow/(scale*4.4),0.55,1.25));
+        spawnPawWake(px,py,0,0,9,0.52);
+        tree.phase='sprint_back';tree.t=0;tree.dur=1.25;tree.x0=px;tree.y0=py;
+      }
       return;
     }
     if(tree.phase==='sprint_back'){
@@ -1865,18 +1961,19 @@ function updateBehavior(dt){
     if(trans.phase==='coil'){
       setTailMood('stalk');
       var cu=smoothstep(u);
+      var eff=clamp(Math.hypot(trans.landX-trans.takeoffX,trans.landY-trans.takeoffY)/Math.max(120,scale*2.0),0.55,1.35);
+      trans.effort=eff;
       pose.lie*=0.8;pose.sit*=0.8;pose.rear*=0.8;
-      pose.rootY=lerp(0.77,0.52,cu);
-      pose.pitch=lerp(0,0.14,cu);
-      pose.spineArch=lerp(0,0.16,cu);
-      pose.headPitch=lerp(0,0.16,cu);
+      pose.rootY=lerp(0.77,lerp(0.54,0.45,clamp(eff-0.4,0,1)),cu);
+      pose.pitch=lerp(0,0.16*eff,cu);
+      pose.spineArch=lerp(0,0.24*eff,cu);
+      pose.headPitch=lerp(0,0.18,cu);
       pose.ear=-0.16*cu;
       setFeetCoil();
       py=ground;
       if(u>=1){
         trans.phase='move';
         trans.t=0;
-        /* True Earth-gravity ballistic solver (9.81 m/s^2 scaled to 0.68m panther shoulder height -> ~14.4*scale px/s^2) */
         var gPx=Math.max(950,scale*14.4);
         var topY=Math.min(trans.takeoffY,trans.landY)-Math.max(24,trans.arcH*0.72);
         var hUp=Math.max(8,trans.takeoffY-topY);
@@ -1945,10 +2042,14 @@ function updateBehavior(dt){
         var vxReal=Math.max(60,Math.abs(trans.landX-trans.takeoffX)/Math.max(0.15,trans.dur));
         var vyReal=vy0+gPx*tEl;
         trans.impactVy=vyReal;
-        pose.pitch=clamp(-Math.atan2(vyReal,vxReal)*0.56,-0.38,0.38);
+        var effL=trans.effort||0.9;
+        pose.pitch=clamp(-Math.atan2(vyReal,vxReal)*0.60,-0.44,0.40);
         pose.spineCurve*=0.82;
         pose.rootY=0.75;
-        pose.spineArch=Math.sin(u*Math.PI)*-0.15+Math.max(0,u-0.68)*0.30;
+        /* Effort-proportional spinal flexion: athletic takeoff stretch -> strong upward feline back arch at apex & descent! */
+        var stretchPart=Math.sin(clamp(u/0.40,0,1)*Math.PI)*-0.22*effL;
+        var domeArch=smoothstep(clamp((u-0.26)/0.44,0,1))*0.38*effL;
+        pose.spineArch=stretchPart+domeArch;
         pose.headPitch=-pose.pitch*0.35;
         setFeetLeap(u);
       }
@@ -1962,7 +2063,8 @@ function updateBehavior(dt){
         if(trans.kind==='leap'){
           trans.phase='land';
           trans.t=0;
-          trans.dur=0.30;
+          trans.dur=0.44;
+          trans.hindHit=false;
         }else{
           pickPerchAction();
         }
@@ -1971,18 +2073,43 @@ function updateBehavior(dt){
     }
 
     if(trans.phase==='land'){
-      if(trans.t<=dt*1.5){var imp=clamp((trans.impactVy||320)/(scale*4.4),0.45,1.25);triggerLandImpulse(imp);spawnPawWake(px,py,0,0,Math.round(7+imp*6),0.45+imp*0.18);}
+      var imp=clamp((trans.impactVy||320)/(scale*4.4),0.50,1.30);
+      if(trans.t<=dt*1.5){
+        triggerLandImpulse(imp*0.55);
+        spawnPawWake(px+headingDir*scale*0.35,py,0,0,Math.round(5+imp*4),0.40+imp*0.14);
+      }
       setTailMood('idle');
-      var lu=clamp(u,0,1);
-      var dip=Math.sin(lu*Math.PI);
-      pose.rootY=0.77-dip*0.18;
-      pose.pitch=-dip*0.12;
-      pose.spineArch=dip*0.12;
+      var lt=trans.t;
+      /* Abrupt staggered 4-paw landing sequence:
+         0.00..0.07s: Lead front paw (FN) touches down first; trailing front paw (FF) lowering; hind paws tucked.
+         0.07..0.14s: Second front paw (FF) plants (~0.07s offset); shoulders compress.
+         0.14..0.24s: Both hind paws (RN + RF) land TOGETHER close behind with deep abrupt 90-lb compression!
+         0.24..0.44s: Casual, fluid un-compression / straightening out before walking off! */
+      var fnP=smoothstep(clamp(lt/0.05,0,1));
+      var ffP=smoothstep(clamp((lt-0.065)/0.065,0,1));
+      var hindP=smoothstep(clamp((lt-0.13)/0.085,0,1));
+      if(lt>=0.135&&!trans.hindHit){
+        trans.hindHit=true;
+        triggerLandImpulse(imp);
+        spawnPawWake(px-headingDir*scale*0.32,py,0,0,Math.round(6+imp*5),0.44+imp*0.16);
+      }
+      var compIn=smoothstep(clamp(lt/0.19,0,1));
+      var compOut=smoothstep(clamp((lt-0.21)/0.23,0,1));
+      var comp=compIn*(1-compOut);
+      pose.rootY=0.77-comp*(0.20+0.07*imp);
+      pose.pitch=lerp(-0.16*imp, 0.04*imp, hindP)*(1-compOut);
+      pose.spineArch=lerp(0.28, 0.16*imp, hindP)*(1-compOut);
+      pose.headPitch=-0.08*(1-compOut);
       pose.ear=0;
-      setFeetStand(0.32);
+      lerpFeet([
+        [lerp(0.86,0.82,fnP), lerp(0.06,0.04,fnP)],
+        [lerp(0.56,0.32,ffP), lerp(0.14,0.05,ffP)],
+        [lerp(-0.82,-0.96,hindP), lerp(0.22,0.05,hindP)],
+        [lerp(-0.62,-0.66,hindP), lerp(0.19,0.05,hindP)]
+      ],0.42,[0,0,0,0]);
       ground=trans.to.top;
       py=ground;
-      if(lu>=1)pickPerchAction();
+      if(lt>=trans.dur)pickPerchAction();
       return;
     }
   }
@@ -2040,12 +2167,15 @@ function updateBehavior(dt){
   }else if(action==='lie'){
     setTailMood('idle');
     var lk=smoothstep(Math.min(1,stateT/0.85))*(stateT>actionDur-0.65?smoothstep((actionDur-stateT)/0.65):1);
-    pose.sit*=0.85;pose.rear*=0.85;pose.spineArch*=0.85;pose.spineCurve*=0.85;pose.walkSway*=0.85;
+    pose.sit*=0.85;pose.rear*=0.85;pose.walkSway*=0.85;
     pose.lie=lk;
-    pose.rootY=lerp(0.77,0.32,lk);
+    pose.rootY=lerp(0.77,0.31,lk);
     pose.pitch*=0.85;
-    pose.headYaw=Math.sin(stateT*0.95)*0.36*lk;
-    pose.headPitch=Math.sin(stateT*1.15)*0.09*lk;
+    var curlS=headingDir>=0?-1:1;
+    pose.spineCurve+=(0.42*curlS*lk-pose.spineCurve)*Math.min(1,dt*4.5);
+    pose.spineArch+=(-0.09*lk-pose.spineArch)*Math.min(1,dt*4.5);
+    pose.headYaw=(0.30*curlS+Math.sin(stateT*0.85)*0.22)*lk;
+    pose.headPitch=(-0.05+Math.sin(stateT*1.15)*0.08)*lk;
     pose.yaw+=wrapAng(headingYaw(headingDir)-pose.yaw)*Math.min(1,dt*5);
     if(lk>0.2)setFeetLie(lk);else setFeetStand(0.20);
   }else if(action==='stalk_turn'){
@@ -2190,7 +2320,7 @@ function triggerRandomReaction(cx,forcedName){
   return reactName;
 }
 addEventListener('pointerdown',function(e){
-  if(e.button)return;
+  if(e.button||state==='tree')return;
   var t=e.target;
   if(t&&t.closest&&t.closest('a,button,input,textarea,select,label,summary'))return;
   if(!hitPanther(e.clientX,e.clientY))return;
@@ -2268,8 +2398,21 @@ function frame(now){
   gl.uniform1f(U.uScaleP,SCALE_P);
   gl.uniform2f(U.uView,W,H);
   gl.uniform2f(U.uOrg,px,py);
+  /* Smooth Foreground <-> Background depth layer pass-through (z-index: 3 in front of text <-> z-index: 1 behind <main> text) */
+  if(window.__dmLayerState===undefined)window.__dmLayerState={behind:false,morph:1,target:false};
+  var ls=window.__dmLayerState;
+  var wantBehind=depthZ>=0.16;
+  if(wantBehind!==ls.target){ls.target=wantBehind;ls.morph=0;}
+  if(ls.morph<1){
+    ls.morph=Math.min(1,ls.morph+dt/0.26);
+    if(ls.morph>=0.5&&ls.behind!==ls.target){
+      ls.behind=ls.target;
+      cv.style.zIndex=ls.behind?'1':'3';
+    }
+  }
+  var layerMorphFade=ls.morph<1?(1-0.34*Math.sin(ls.morph*Math.PI)):1;
   var effScale=scale/(1+depthZ*1.15);
-  var effAlpha=alpha*(1-depthZ*0.24);
+  var effAlpha=alpha*(1-depthZ*0.24)*layerMorphFade;
   gl.uniform1f(U.uScale,effScale);
   gl.uniform1f(U.uYaw,pose.yaw);
   gl.uniform1f(U.uPx,Math.max(1.0,effScale/140)*dpr);

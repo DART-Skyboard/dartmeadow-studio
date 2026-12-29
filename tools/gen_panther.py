@@ -41,8 +41,9 @@ B = dict(
     FFs=24, FFu=25, FFf=26, FFp=27,
     RNh=28, RNt=29, RNs=30, RNk=31, RNp=32,
     RFh=33, RFt=34, RFs=35, RFk=36, RFp=37,
+    ribCage1=38, ribCage2=39, ribCage3=40, sternum=41, ribNear=42, ribFar=43,
 )
-NB = 38
+NB = 44
 SCALE_P = 2.0
 
 SPINE_CHAIN = [
@@ -115,14 +116,22 @@ def build_rest_skeleton(aspect):
     for i, (tu, tv) in enumerate(tail_uv):
         sr(f"tail{i}", tu, tv, 0.0)
 
-    # Front-Near leg (z = +0.145 for muscular shoulder breadth)
-    sr("FNs", 0.70, 0.49, +0.145)
+    # 6 real anatomical Ribcage + Sternum bones branching down off thoracic spine
+    sr("ribCage1", 0.51, 0.74, 0.0)
+    sr("ribCage2", 0.57, 0.74, 0.0)
+    sr("ribCage3", 0.64, 0.74, 0.0)
+    sr("sternum",  0.71, 0.72, 0.0)
+    sr("ribNear",  0.59, 0.71, +0.14)
+    sr("ribFar",   0.59, 0.71, -0.14)
+
+    # Front-Near leg (lateral shoulder socket at z = +0.160)
+    sr("FNs", 0.71, 0.48, +0.160)
     sr("FNu", 0.75, 0.34, +0.145)
     sr("FNf", 0.83, 0.12, +0.145)
     sr("FNp", 0.91, 0.04, +0.145)
 
-    # Front-Far leg (z = -0.145)
-    sr("FFs", 0.57, 0.47, -0.145)
+    # Front-Far leg (lateral shoulder socket at z = -0.160)
+    sr("FFs", 0.57, 0.46, -0.160)
     sr("FFu", 0.55, 0.32, -0.145)
     sr("FFf", 0.55, 0.13, -0.145)
     sr("FFp", 0.60, 0.05, -0.145)
@@ -176,8 +185,8 @@ def segment_regions(fg, W, H):
         return np.sqrt(dmin)
     d_tail = poly_dist(u, v, tail_poly)
     d_rn   = poly_dist(u, v, rn_poly)
-    # Any foreground pixel in the tail zone (u < 0.275, v > 0.44) closer to tail S-curve than to RN leg is 100% tail!
-    is_tail = fg & (u < 0.245) & (v > 0.48) & ((d_tail < d_rn * 0.96) | (u < 0.205))
+    # Strict tail S-curve segmentation: zero overlap with rear-leg thigh (which sits at u=0.13..0.25, v<0.56)!
+    is_tail = fg & (u < 0.245) & (v > 0.50) & ((d_tail < d_rn * 0.88) | (u < 0.125))
     reg[is_tail] = 4
 
     rn_rf_split = 0.15 + 0.21 * np.clip(v / 0.60, 0, 1) ** 1.15
