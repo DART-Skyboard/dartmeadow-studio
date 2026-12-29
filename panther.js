@@ -204,7 +204,7 @@ gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
 gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
 
 /* Fetch binary cloud (v12: full 3D muscular breadth, 38-bone dense spine, seamless solid-shell & kink-free tail) */
-var binUrl='/forms/panther.bin?v=17';
+var binUrl='/forms/panther.bin?v=18';
 fetch(binUrl).then(function(r){if(!r.ok)throw new Error('panther.bin '+r.status);return r.arrayBuffer()}).then(function(buf){
   var dv=new DataView(buf);
   var magic=dv.getUint32(0,true);
@@ -236,11 +236,11 @@ fetch(binUrl).then(function(r){if(!r.ok)throw new Error('panther.bin '+r.status)
 
 /* ---------------- Real Big-Cat Audio Engine (preloaded real recordings via Web Audio + HTMLAudio fallback) ---------------- */
 var SOUND_FILES={
-  growl:['/sounds/panther_growl_1.mp3?v=17','/sounds/panther_growl_2.mp3?v=17'],
-  snarl:['/sounds/panther_growl_2.mp3?v=17'],
-  rumble:['/sounds/panther_growl_1.mp3?v=17']
+  growl:['/sounds/panther_growl_1.mp3?v=18','/sounds/panther_growl_2.mp3?v=18'],
+  snarl:['/sounds/panther_growl_2.mp3?v=18'],
+  rumble:['/sounds/panther_growl_1.mp3?v=18']
 };
-var ALL_SOUND_URLS=['/sounds/panther_growl_1.mp3?v=17','/sounds/panther_growl_2.mp3?v=17'];
+var ALL_SOUND_URLS=['/sounds/panther_growl_1.mp3?v=18','/sounds/panther_growl_2.mp3?v=18'];
 var audioCtx=null;
 var rawAudio={};
 var decodedAudio={};
@@ -363,7 +363,7 @@ var shoulderLiftL=0,shoulderLiftR=0; /* alternating shoulder-blade glide while c
 
 /* ---------------- 35-Clip Mocap/Keyframe Library & Seamless Cross-Fade Blender ---------------- */
 var CLIP_LIB=null;
-fetch('/forms/panther_clips.json?v=17').then(function(r){if(!r.ok)throw new Error('clips '+r.status);return r.json()}).then(function(j){
+fetch('/forms/panther_clips.json?v=18').then(function(r){if(!r.ok)throw new Error('clips '+r.status);return r.json()}).then(function(j){
   CLIP_LIB=j&&j.clips?j.clips:null;
 }).catch(function(){});
 
@@ -1065,25 +1065,36 @@ function startMeadowRoam(){
   meadow.y1=H*0.80;
   enter('meadow');
 }
-var tree={phase:'drop',t:0,dur:0.7,x0:0,y0:0,baseX:0,baseY:0,forkX:0,forkY:0,branchX:0,branchY:0,branchIdx:0,loungeSit:true};
+var tree={phase:'drop',t:0,dur:0.7,x0:0,y0:0,baseX:0,baseY:0,forkX:0,forkY:0,branchX:0,branchY:0,branchIdx:0,loungeSit:true,trunkPts:null,branchPts:null};
 var treeTimer=18+Math.random()*8;
+function sampleTreePoly(pts,u){
+  if(!pts||!pts.length)return {sx:W*0.73,sy:H*0.65,rPx:20};
+  var f=clamp(u,0,1)*(pts.length-1),i=Math.min(pts.length-2,Math.floor(f)),t=f-i;
+  return {sx:lerp(pts[i].sx,pts[i+1].sx,t),sy:lerp(pts[i].sy,pts[i+1].sy,t),rPx:lerp(pts[i].rPx,pts[i+1].rPx,t)};
+}
 function startTreeClimb(forcedBranch){
   if(document.body.dataset.page!=='studio')return false;
+  var tp=window.__studioTreeProject&&window.__studioTreeProject();
   var mob=W<=820;
-  var branches=mob
-    ? [[W*0.36,H*0.29],[W*0.64,H*0.27],[W*0.42,H*0.35]]
-    : [[W*0.65,H*0.36],[W*0.79,H*0.32],[W*0.67,H*0.45]];
-  var bi=(forcedBranch!==undefined)?(forcedBranch%branches.length):((Math.random()*branches.length)|0);
+  var bi=(forcedBranch!==undefined)?(forcedBranch%3):((Math.random()*3)|0);
   introStep=6;
   tree.phase='drop';
   tree.t=0;tree.dur=0.68;
   tree.x0=px;tree.y0=py;
-  tree.baseX=mob?W*0.50:W*0.73;
-  tree.baseY=mob?H*0.56:H*0.86;
-  tree.forkX=mob?W*0.50:W*0.735;
-  tree.forkY=mob?H*0.39:H*0.50;
-  tree.branchX=branches[bi][0];
-  tree.branchY=branches[bi][1];
+  if(tp&&tp.trunk&&tp.trunk.length>=2){
+    tree.trunkPts=tp.trunk;
+    tree.branchPts=tp.branches[bi]||tp.branches[0];
+    tree.baseX=tp.trunk[0].sx;tree.baseY=tp.trunk[0].sy;
+    var fPt=tp.trunk[tp.trunk.length-1];
+    tree.forkX=fPt.sx;tree.forkY=fPt.sy;
+    var bPt=tree.branchPts[tree.branchPts.length-1];
+    tree.branchX=bPt.sx;tree.branchY=bPt.sy;
+  }else{
+    tree.trunkPts=null;tree.branchPts=null;
+    tree.baseX=mob?W*0.50:W*0.73;tree.baseY=mob?H*0.56:H*0.86;
+    tree.forkX=mob?W*0.50:W*0.735;tree.forkY=mob?H*0.39:H*0.50;
+    tree.branchX=mob?W*0.38:W*0.65;tree.branchY=mob?H*0.29:H*0.36;
+  }
   tree.branchIdx=bi;
   tree.loungeSit=Math.random()<0.55;
   treeTimer=20+Math.random()*10;
@@ -1430,38 +1441,48 @@ function updateBehavior(dt){
     if(tree.phase==='climb_trunk'){
       setTailMood('alert');
       allowLowFeet=true;
-      px=lerp(tree.baseX,tree.forkX,su)+Math.sin(tree.t*9.0)*3.5;
-      py=lerp(tree.baseY,tree.forkY,su);
+      var tpLive=window.__studioTreeProject&&window.__studioTreeProject();
+      var trPts=(tpLive&&tpLive.trunk)?tpLive.trunk:tree.trunkPts;
+      var cPt=sampleTreePoly(trPts,su);
+      px=cPt.sx;
+      py=cPt.sy;
       ground=py;
-      depthZ=lerp(0.52,0.48,su);
-      headingDir=tree.branchX<tree.forkX?-1:1;
-      pose.yaw=headingYaw(headingDir);
+      depthZ=lerp(0.50,0.46,su);
+      /* Face INTO the trunk (+PI/2) so viewer sees the panther's BACK vertically, belly pressed to trunk,
+         front & hind arms gripping left and right edges of the exact trunk collision cylinder! */
+      pose.yaw+=wrapAng(Math.PI*0.5-pose.yaw)*Math.min(1,dt*10);
       pose.lie*=0.8;pose.sit*=0.8;pose.rear*=0.8;
-      /* Pitch sharply upward hugging the vertical trunk with rhythmic alternating climbing strides! */
-      pose.pitch=lerp(0.25,1.12,Math.min(1,tu*3.5))*(tu>0.82?lerp(1,0.45,(tu-0.82)/0.18):1);
-      pose.spineArch=0.14+Math.sin(tree.t*10.0)*0.08;
-      pose.headPitch=-0.22;
-      var cph=tree.t*7.5;
+      pose.rootY+=(0.74-pose.rootY)*Math.min(1,dt*8);
+      pose.pitch=lerp(0.45,1.32,Math.min(1,tu*4.0))*(tu>0.86?lerp(1,0.55,(tu-0.86)/0.14):1);
+      pose.spineArch=0.10+Math.sin(tree.t*9.0)*0.07;
+      pose.spineCurve=Math.sin(tree.t*8.0)*0.16;
+      pose.headPitch=-0.28;
+      var cph=tree.t*8.0;
+      /* Alternating trunk-wrapping paw grips: front paws reach high & hug trunk, hind paws drive upward */
       lerpFeet([
-        [0.86+Math.sin(cph)*0.16, 0.22+Math.cos(cph)*0.14],
-        [0.64-Math.sin(cph)*0.16, 0.18-Math.cos(cph)*0.14],
-        [-0.78-Math.sin(cph)*0.16, 0.08+Math.cos(cph)*0.10],
-        [-0.58+Math.sin(cph)*0.16, 0.08-Math.cos(cph)*0.10]
-      ],0.30,[0,0,0,0]);
-      if(tu>=1){tree.phase='climb_branch';tree.t=0;tree.dur=0.95;tree.x0=px;tree.y0=py;}
+        [0.88+Math.sin(cph)*0.18, 0.28+Math.max(0,Math.cos(cph))*0.18],
+        [0.72-Math.sin(cph)*0.18, 0.28+Math.max(0,-Math.cos(cph))*0.18],
+        [-0.74-Math.sin(cph)*0.16, 0.14+Math.max(0,Math.cos(cph))*0.14],
+        [-0.58+Math.sin(cph)*0.16, 0.14+Math.max(0,-Math.cos(cph))*0.14]
+      ],0.32,[0,0,0,0]);
+      if(tu>=1){tree.phase='climb_branch';tree.t=0;tree.dur=1.05;tree.x0=px;tree.y0=py;}
       return;
     }
     if(tree.phase==='climb_branch'){
       setTailMood('stalk');
-      px=lerp(tree.forkX,tree.branchX,su);
-      py=lerp(tree.forkY,tree.branchY,su)-Math.sin(tu*Math.PI)*12;
+      var tpLiveB=window.__studioTreeProject&&window.__studioTreeProject();
+      var brPts=(tpLiveB&&tpLiveB.branches)?tpLiveB.branches[tree.branchIdx]:tree.branchPts;
+      var bPt=sampleTreePoly(brPts,su);
+      px=bPt.sx;
+      py=bPt.sy;
       ground=py;
-      depthZ=lerp(0.48,0.44,su);
+      depthZ=lerp(0.46,0.42,su);
       headingDir=tree.branchX<tree.forkX?-1:1;
-      pose.yaw=headingYaw(headingDir);
-      pose.pitch=lerp(0.50,0.06,su);
+      pose.yaw+=wrapAng(headingYaw(headingDir)-pose.yaw)*Math.min(1,dt*6);
+      pose.pitch=lerp(0.45,0.08,su);
+      pose.spineCurve*=0.85;
       gait(dt,true,1.15);
-      if(tu>=1){tree.phase='lounge';tree.t=0;tree.dur=4.4;}
+      if(tu>=1){tree.branchX=px;tree.branchY=py;tree.phase='lounge';tree.t=0;tree.dur=4.4;}
       return;
     }
     if(tree.phase==='lounge'){
@@ -2132,7 +2153,21 @@ function frame(now){
   window.__studioInteract.panther={noseX:noseX,noseY:noseY,rumpX:rumpX,rumpY:rumpY,headingDir:headingDir,px:px,py:py,scale:effScalePub};
   var spd=Math.hypot(px-prevPx,py-prevPy)/Math.max(0.008,dt)/Math.max(80,scale);
   prevPx=px;prevPy=py;
-  window.__pantherMeadow={active:state==='meadow',nx:(px/Math.max(1,W))*2-1,depthZ:depthZ,speed:clamp(spd,0,2.5),px:px,py:py};
+  /* Publish 4 live 3D skeleton collision spheres (front paws/chest, mid-torso, pelvis/hind paws, head) for exact Meadow grass collision */
+  var mSpheres=null;
+  if(state==='meadow'){
+    function boneGroundPt(bIdx,radMul){
+      var bx=wp[bIdx*3],bz=wp[bIdx*3+2];
+      return {sx:px+(bx*cyP+bz*syP)*effScalePub,sy:py,rPx:effScalePub*radMul};
+    }
+    mSpheres=[
+      boneGroundPt(B.chest, 0.56),
+      boneGroundPt(B.rib2,  0.64),
+      boneGroundPt(B.pelvis,0.58),
+      boneGroundPt(B.FNp,   0.46)
+    ];
+  }
+  window.__pantherMeadow={active:state==='meadow',nx:(px/Math.max(1,W))*2-1,depthZ:depthZ,speed:clamp(spd,0,2.5),px:px,py:py,spheres:mSpheres};
   var tRustle=(state==='tree'&&(tree.phase==='climb_trunk'||tree.phase==='climb_branch'||tree.phase==='lounge'||tree.phase==='descend'))?(tree.phase==='lounge'?0.45:1.0):0;
   window.__pantherTree={active:tRustle>0,tx:(px/Math.max(1,W))*2-1,ty:1-(py/Math.max(1,H))*2,rustle:tRustle,phase:state==='tree'?tree.phase:null};
   gl.clearColor(0,0,0,0);gl.clearDepth(1.0);

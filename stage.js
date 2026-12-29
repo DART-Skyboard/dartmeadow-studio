@@ -28,6 +28,8 @@ uniform float uBeat,uBlur,uFan;uniform vec4 uSway; /* hummingbird: wing phase, s
 uniform mat3 uRA,uRB;uniform vec3 uOA,uOB;uniform vec2 uPtr;
 uniform vec3 uLoA,uHiA,uTipA,uLoB,uHiB,uTipB;
 uniform vec4 uCat,uCatWake;
+uniform vec4 uCatBody[4];
+uniform vec4 uCatTrail[8];
 out vec3 vC;out float vA;
 float h(float n){return fract(sin(n*12.9898)*43758.5453);}
 /*@bird-act*/
@@ -65,23 +67,56 @@ vec3 act(int m,vec3 p,vec2 v,float id,inout vec3 n,out float fast){
   }
   else if(m==4){p.z+=sin(t*.8+p.y*1.4)*.015;}
   else if(m==5){
+    /* True 16-segment articulated hair-curve grass strand (root h=0 pinned, tip h=1 free) */
     float seg=floor(v.y*16.0+0.5)/16.0;
-    float fl=mix(v.y,seg,0.45);
-    float bend=fl*fl*(1.45-0.45*fl);
+    float fl=mix(v.y,seg,0.50);
+    float bend=fl*fl*(1.50-0.50*fl);
     float g=sin(p.x*1.1+p.z*.6-t*1.1)+.55*sin(p.x*2.7-p.z*1.9-t*1.9);
     p.x+=bend*(.16+g*.15);p.y-=bend*abs(g)*.05;
-    if(uCat.w>0.001){
-      vec2 d2=p.xz-uCat.xy;float dist=length(d2)+1e-4;
-      float push=smoothstep(uCat.z,0.0,dist)*uCat.w;
-      p.xz+=(d2/dist)*bend*push*0.85;
-      p.y-=bend*push*0.36;
+    vec2 pushXZ=vec2(0.0);
+    float flatY=0.0;
+    /* Direct 3D collision against the panther's 4 live body/paw collider spheres */
+    for(int ci=0;ci<4;ci++){
+      vec4 cb=uCatBody[ci];
+      if(cb.w>0.001){
+        vec2 d2=p.xz-cb.xy;float dist=length(d2)+1e-4;
+        float pen=smoothstep(cb.z,0.0,dist)*cb.w;
+        pushXZ+=(d2/dist)*pen*0.62;
+        flatY=max(flatY,pen*0.44);
+      }
     }
-    if(uCatWake.w>0.001){
-      vec2 w2=p.xz-uCatWake.xy;float wd=length(w2)+1e-4;
-      float wf=smoothstep(uCatWake.z,0.0,wd)*uCatWake.w;
-      float osc=sin(t*15.0-wd*5.5)*bend*wf*0.24;
-      p.x+=osc;p.z+=osc*0.65;
+    /* 8-slot rolling parting trail with damped harmonic spring-back oscillation */
+    for(int ti=0;ti<8;ti++){
+      vec4 ct=uCatTrail[ti];
+      if(ct.z>0.001){
+        vec2 w2=p.xz-ct.xy;float wd=length(w2)+1e-4;
+        float wf=smoothstep(ct.z,0.0,wd);
+        if(wf>0.001){
+          float age=ct.w;
+          float hold=exp(-age*2.6);
+          float spring=cos(age*15.0-wd*4.5)*exp(-age*2.1)*smoothstep(0.0,0.22,age);
+          pushXZ+=(w2/wd)*wf*(hold*0.46+spring*0.24);
+          flatY=max(flatY,wf*hold*0.30);
+        }
+      }
     }
+    /* Strand-to-strand self-collision spacing pressure: parted strands push adjacent neighbors cleanly */
+    for(int ci=0;ci<4;ci++){
+      vec4 cb=uCatBody[ci];
+      if(cb.w>0.001){
+        vec2 d2=p.xz-cb.xy;float dist=length(d2)+1e-4;
+        float ring=smoothstep(cb.z*0.75,cb.z*1.15,dist)*smoothstep(cb.z*1.95,cb.z*1.15,dist)*cb.w;
+        float jitter=0.85+0.30*sin(id*17.3);
+        pushXZ+=(d2/dist)*ring*0.34*jitter;
+      }
+    }
+    float pMag=length(pushXZ);
+    if(pMag>1.25)pushXZ=pushXZ*(1.25/pMag);
+    vec2 dispXZ=pushXZ*bend;
+    p.xz+=dispXZ;
+    /* Inextensible 16-segment hair-curve arc-length preservation (prevents stretching or collapsing) */
+    float arcDrop=(1.0-sqrt(max(0.18,1.0-dot(dispXZ,dispXZ)*0.65)))*0.72*fl;
+    p.y-=max(min(0.52,flatY)*bend, arcDrop);
   }
   return p;
 }
@@ -184,6 +219,60 @@ function begin(item){
 var fly={x:0,y:0,z:0,vx:0,vy:0,vz:0,tx:0,ty:0,tz:0,yaw:0,vyaw:0,tyaw:0,roll:0,pitch:0,bx:0,bz:0,vbx:0,vbz:0,qx:0,qz:0,vqx:0,vqz:0,fan:0,beat:.6,wait:1.6,sip:0,calm:0};
 var bInt={active:false,phase:'idle',t:0,dur:1.2,nextIn:19+Math.random()*9,scale:1,ox:0,oy:0,p0:[0,0],p1:[0,0],p2:[0,0],p3:[0,0]};
 var catCol={x:0,z:0,r:0.9,w:0,wx:0,wz:0,wr:1.2,ww:0};
+var catBodyArr=new Float32Array(16);
+var catTrailList=[];
+var catTrailTick=0;
+var lastMeadowVerify=null;
+/* Exact closed-form inverse of VS projection onto Meadow ground plane local.y = groundY (-0.90) */
+function unprojectToMeadow(sx,sy,R,pl,asp,uScr,groundY){
+  var ndcX=(sx/Math.max(1,W))*2-1,ndcY=1-(sy/Math.max(1,H))*2;
+  var ox=pl.x*asp*2,oy=pl.y*2,oz=0,s=Math.max(0.01,pl.s);
+  /* p(w) = p0 + w * pd, where p0=(0,0,6) and pd=(ndcX*asp/3, (ndcY-uScr*2)/3, -1) */
+  var p0x=-ox,p0y=-oy,p0z=6-oz;
+  var pdx=ndcX*asp/3,pdy=(ndcY-uScr*2)/3,pdz=-1;
+  /* R is column-major 3x3 orthonormal: (R^T * v)_k = dot(col_k(R), v) */
+  var l0x=(R[0]*p0x+R[1]*p0y+R[2]*p0z)/s;
+  var l0y=(R[3]*p0x+R[4]*p0y+R[5]*p0z)/s;
+  var l0z=(R[6]*p0x+R[7]*p0y+R[8]*p0z)/s;
+  var ldx=(R[0]*pdx+R[1]*pdy+R[2]*pdz)/s;
+  var ldy=(R[3]*pdx+R[4]*pdy+R[5]*pdz)/s;
+  var ldz=(R[6]*pdx+R[7]*pdy+R[8]*pdz)/s;
+  if(Math.abs(ldy)<1e-4)return null;
+  var w=(groundY-l0y)/ldy;
+  if(w<0.8||w>18)return null;
+  return {x:l0x+w*ldx,y:groundY,z:l0z+w*ldz,w:w};
+}
+function projectMeadowPoint(lx,ly,lz,R,pl,asp,uScr){
+  var s=pl.s;
+  var px=(R[0]*lx+R[3]*ly+R[6]*lz)*s+pl.x*asp*2;
+  var py=(R[1]*lx+R[4]*ly+R[7]*lz)*s+pl.y*2;
+  var pz=(R[2]*lx+R[5]*ly+R[8]*lz)*s;
+  var w=6-pz;
+  var ndcX=(px*3/asp)/w,ndcY=(py*3)/w+uScr*2;
+  return {sx:(ndcX*0.5+0.5)*W,sy:(0.5-ndcY*0.5)*H,w:w};
+}
+window.__meadowVerify=function(){return lastMeadowVerify;};
+/* Exact high-res 3D trunk & branch collision capsules extracted directly from forms/tree.bin */
+var TREE_CAPS={
+  trunk:[[0.045,-1.90,-0.028,0.44],[-0.016,-1.736,0.028,0.248],[-0.002,-1.571,-0.013,0.148],[0.071,-1.407,0.022,0.119],[0.087,-1.242,-0.010,0.118],[0.109,-1.078,0.009,0.110],[0.134,-0.913,0.039,0.122],[0.137,-0.749,0.063,0.214],[0.092,-0.584,0.027,0.174],[0.110,-0.420,0.042,0.246]],
+  branches:[
+    [[0.110,-0.420,0.042,0.22],[-0.174,-0.250,-0.036,0.11],[-0.221,-0.088,-0.005,0.11],[-0.466,0.073,0.010,0.15],[-0.614,0.235,0.038,0.18],[-0.832,0.397,0.120,0.18]],
+    [[0.110,-0.420,0.042,0.22],[0.146,-0.150,0.079,0.18],[0.242,0.050,0.211,0.18],[0.293,0.250,0.220,0.18],[0.335,0.450,0.297,0.18]],
+    [[0.110,-0.420,0.042,0.22],[0.550,-0.380,0.260,0.18],[0.904,-0.350,0.469,0.18],[1.180,-0.183,0.607,0.18],[1.246,-0.017,0.657,0.18]]
+  ]
+};
+var lastTreeProj=null;
+function projectTreeCaps(R,pl,asp,uScr){
+  function prList(arr){
+    return arr.map(function(c){
+      var q=projectMeadowPoint(c[0],c[1],c[2],R,pl,asp,uScr);
+      var rPx=(c[3]*pl.s*3/(Math.max(1,q.w)*asp))*W*0.5;
+      return {sx:q.sx,sy:q.sy,rPx:Math.max(8,rPx),w:q.w};
+    });
+  }
+  return {trunk:prList(TREE_CAPS.trunk),branches:TREE_CAPS.branches.map(prList)};
+}
+window.__studioTreeProject=function(){return lastTreeProj;};
 function startBirdInteract(){
   if(!B||B.sc.mode!==1||menu||still)return false;
   var si=window.__studioInteract;
@@ -301,17 +390,58 @@ function draw(now){
   gl.uniform1f(U.uBeat,fly.beat);gl.uniform1f(U.uBlur,still?.25:3.4);gl.uniform1f(U.uFan,fly.fan);gl.uniform4f(U.uSway,lim(fly.bx,.55),lim(fly.bz,.45),lim(fly.qx,.8),lim(fly.qz,.6));
   var pm=window.__pantherMeadow;
   var pt=window.__pantherTree;
+  var uScr=menu?0:scroll*.6;
+  if(B&&B.sc.mode===3){
+    lastTreeProj=projectTreeCaps(rot(B.pl,B.sc),B.pl,asp,uScr);
+  }
   if(B&&B.sc.mode===3&&pt&&pt.active){
     catCol.x=pt.tx;catCol.z=pt.ty;catCol.r=1.1;catCol.w=pt.rustle;
-  }else if(B&&B.sc.mode===5&&pm&&pm.active){
-    var mx=pm.nx*2.6,mz=(pm.depthZ*2-1)*2.4;
-    catCol.wx+=(catCol.x-catCol.wx)*Math.min(1,dt*3.2);
-    catCol.wz+=(catCol.z-catCol.wz)*Math.min(1,dt*3.2);
-    catCol.x=mx;catCol.z=mz;catCol.r=0.88+pm.speed*0.18;catCol.w=Math.min(1.4,0.9+pm.speed*0.35);
-    catCol.ww=Math.min(1.2,0.55+pm.speed*0.5);
   }else{
     catCol.w*=Math.max(0,1-dt*4.5);
     catCol.ww*=Math.max(0,1-dt*1.8);
+  }
+  if(B&&B.sc.mode===5){
+    var R_m=rot(B.pl,B.sc);
+    /* Decay & prune 8-slot spring-back trail */
+    for(var ti=catTrailList.length-1;ti>=0;ti--){
+      catTrailList[ti].age+=dt;
+      if(catTrailList[ti].age>2.6)catTrailList.splice(ti,1);
+    }
+    if(pm&&pm.active&&pm.spheres&&pm.spheres.length){
+      var sp0=null;
+      for(var ci=0;ci<4;ci++){
+        var sp=pm.spheres[Math.min(ci,pm.spheres.length-1)];
+        var hit=unprojectToMeadow(sp.sx,sp.sy,R_m,B.pl,asp,uScr,-0.90);
+        if(hit){
+          /* Scale world radius proportionally to ray distance w & panther scale so collision matches visual body mass! */
+          var rWorld=Math.max(0.32,Math.min(1.05,(sp.rPx/Math.max(1,H))*hit.w*0.95));
+          var str=Math.min(1.45,0.95+pm.speed*0.30);
+          catBodyArr[ci*4]=hit.x;catBodyArr[ci*4+1]=hit.z;catBodyArr[ci*4+2]=rWorld;catBodyArr[ci*4+3]=str;
+          if(ci===1)sp0={sp:sp,hit:hit,rWorld:rWorld};
+        }else{
+          catBodyArr[ci*4+3]*=Math.max(0,1-dt*8);
+        }
+      }
+      if(sp0){
+        var rp=projectMeadowPoint(sp0.hit.x,sp0.hit.y,sp0.hit.z,R_m,B.pl,asp,uScr);
+        lastMeadowVerify={catScreen:[Math.round(sp0.sp.sx),Math.round(sp0.sp.sy)],reprojScreen:[Math.round(rp.sx),Math.round(rp.sy)],pixelError:Number(Math.hypot(rp.sx-sp0.sp.sx,rp.sy-sp0.sp.sy).toFixed(3)),localXZ:[Number(sp0.hit.x.toFixed(3)),Number(sp0.hit.z.toFixed(3))],rWorld:Number(sp0.rWorld.toFixed(3))};
+        catTrailTick+=dt;
+        if(catTrailTick>=0.14){
+          catTrailTick=0;
+          catTrailList.unshift({x:sp0.hit.x,z:sp0.hit.z,r:sp0.rWorld*1.08,age:0});
+          if(catTrailList.length>8)catTrailList.length=8;
+        }
+      }
+    }else{
+      for(var ci=0;ci<4;ci++)catBodyArr[ci*4+3]*=Math.max(0,1-dt*6);
+    }
+    var trArr=new Float32Array(32);
+    for(var ti=0;ti<Math.min(8,catTrailList.length);ti++){
+      var tr=catTrailList[ti];
+      trArr[ti*4]=tr.x;trArr[ti*4+1]=tr.z;trArr[ti*4+2]=tr.r;trArr[ti*4+3]=tr.age;
+    }
+    if(U['uCatBody[0]'])gl.uniform4fv(U['uCatBody[0]'],catBodyArr);
+    if(U['uCatTrail[0]'])gl.uniform4fv(U['uCatTrail[0]'],trArr);
   }
   if(U.uCat)gl.uniform4f(U.uCat,catCol.x,catCol.z,catCol.r,catCol.w);
   if(U.uCatWake)gl.uniform4f(U.uCatWake,catCol.wx,catCol.wz,catCol.wr,catCol.ww);
