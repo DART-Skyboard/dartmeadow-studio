@@ -105,9 +105,9 @@ PAGES={
 </a>
 </section>
 <section class="feature">
-<a href="/projects/panther-island/">
+<a href="/projects/coral/">
 <img src="/img/panther-roar.webp" width="1200" height="630" alt="A blue panther roaring in tall grass, with a beach, calm sea and rocky islets behind it.">
-<div><h2>Panther Island</h2><p>Run, climb and swim as a blue panther. Playable in the browser, still in development.</p></div>
+<div><h2>Coral</h2><p>Run, climb and swim as a blue panther on a living island. Playable in the browser, still in development.</p></div>
 </a>
 </section>
 <section class="tools">
@@ -159,10 +159,10 @@ PAGES={
 <p>The game also builds on published research and open-source work. <a href="https://github.com/dartsolarpunk/dartmeadow-space/blob/main/CREDITS.md">Read the full sources</a>.</p>
 </section>'''),
 
-'projects/panther-island/index.html':page('/projects/panther-island/','Panther Island | DART Meadow Studio','A 3D game you play in the browser. Run, climb and swim as a blue panther on a living island.','game','tree','''
+'projects/coral/index.html':page('/projects/coral/','Coral | DART Meadow Studio','A 3D game you play in the browser. Run, climb and swim as Coral, a blue panther on a living island.','game','tree','''
 <section class="lead">
-<h1>Panther Island</h1>
-<p>Run, climb and swim as a blue panther on a living island.</p>
+<h1>Coral</h1>
+<p>Run, climb and swim as Coral, a blue panther on a living island.</p>
 <div class="row"><a class="btn" href="https://dartsolarpunk.github.io/panther-island/">Play in your browser</a><a class="back" href="/projects/">All projects</a></div>
 </section>
 <section class="split">
@@ -197,7 +197,7 @@ PAGES={
 <section class="does">
 <h2>What we make</h2>
 <dl>
-<div><dt>Games</dt><dd>Real-time worlds that run in a browser tab, with nothing to install. <a href="/projects/journey-of-the-skyboard/">Journey of the Skyboard</a> is the first, and <a href="/projects/panther-island/">Panther Island</a> is the second.</dd></div>
+<div><dt>Games</dt><dd>Real-time worlds that run in a browser tab, with nothing to install. <a href="/projects/journey-of-the-skyboard/">Journey of the Skyboard</a> is the first, and <a href="/projects/coral/">Coral</a> is the second.</dd></div>
 <div><dt>Film</dt><dd>Animation made in Blender. Our <a href="https://extensions.blender.org/add-ons/frax-jxl-dcp-render/">Frax</a> add-on takes a render all the way to DCP, the file cinemas project.</dd></div>
 <div><dt>Tools</dt><dd>Add-ons we write for Blender and release free. <a href="/projects/">Five are out</a> so far.</dd></div>
 <div><dt>Sound</dt><dd>Music and visuals released as <a href="https://drymeadow.com/">Dry Meadow</a>.</dd></div>
@@ -232,7 +232,7 @@ PAGES={
 </section>
 <section class="end">
 <h2>Studio credits</h2>
-'''+credits([('Journey of the Skyboard','Design, code, art'),('Panther Island','Concept and direction'),('Tessera Projection','Author'),('Lead Edge Maze Ash Creator','Author'),('Frax JXL DCP Render','Author'),('Reflex Potentials','Author'),('Arc Edge','Author'),('This list','Will get longer')])+'''
+'''+credits([('Journey of the Skyboard','Design, code, art'),('Coral','Concept and direction'),('Tessera Projection','Author'),('Lead Edge Maze Ash Creator','Author'),('Frax JXL DCP Render','Author'),('Reflex Potentials','Author'),('Arc Edge','Author'),('This list','Will get longer')])+'''
 </section>'''),
 
 'contact/index.html':page('/contact/','Contact | DART Meadow Studio','Write to DART Meadow Studio.','contact','meadow','''
@@ -257,5 +257,19 @@ st=pathlib.Path('stage.js').read_text()
 pathlib.Path('bird.js').write_text(pathlib.Path('tools/bird.src.js').read_text().replace('//@bird-act',cut(st,'bird-act')).replace('//@bird-tint',cut(st,'bird-tint')).replace('@V@',V))
 for f,h in PAGES.items():
     p=pathlib.Path(f);p.parent.mkdir(parents=True,exist_ok=True);p.write_text(h);print(f,len(h))
+# Coral was first published as Panther Island: the old address leads to the new one.
+old=pathlib.Path('projects/panther-island/index.html');old.parent.mkdir(parents=True,exist_ok=True)
+old.write_text(f'''<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Coral | DART Meadow Studio</title>
+<meta name="robots" content="noindex">
+<link rel="canonical" href="{SITE}/projects/coral/">
+<meta http-equiv="refresh" content="0; url=/projects/coral/">
+</head>
+<body><p><a href="/projects/coral/">This game is now called Coral. Go to its page.</a></p></body>
+</html>
+''')
 urls=[('/' if f=='index.html' else '/'+f[:-10]) for f in PAGES if f.endswith('index.html')]
 pathlib.Path('sitemap.xml').write_text('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+''.join(f'<url><loc>{SITE}{u}</loc></url>' for u in urls)+'</urlset>\n')
