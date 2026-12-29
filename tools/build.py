@@ -163,7 +163,7 @@ PAGES={
 <section class="lead">
 <h1>Coral</h1>
 <p>Run, climb and swim as Coral, a blue panther on a living island.</p>
-<div class="row"><a class="btn" href="https://dartsolarpunk.github.io/panther-island/">Play in your browser</a><a class="back" href="/projects/">All projects</a></div>
+<div class="row"><a class="btn" href="https://dartsolarpunk.github.io/coral/">Play in your browser</a><a class="back" href="/projects/">All projects</a></div>
 </section>
 <section class="split">
 <div class="prose"><p>One island, ringed by open sea, and all of it yours to explore. Follow the trails from Landing Beach up to the Lookout, climb trees and boulders, swim, and roar when you feel like it.</p>
@@ -186,7 +186,7 @@ PAGES={
 <section class="end">
 <h2>Credits</h2>
 '''+credits([('Concept and direction','Justin Venable'),('The blue panther','Justin Venable')])+'''
-<p>The game is built on three.js and cannon-es, both open source. <a href="https://github.com/dartsolarpunk/panther-island">See the code</a>.</p>
+<p>The game is built on three.js and cannon-es, both open source. <a href="https://github.com/dartsolarpunk/coral">See the code</a>.</p>
 </section>'''),
 
 'studio/index.html':page('/studio/','Studio | DART Meadow Studio','What DART Meadow Studio makes and how it works.','studio','tree','''
