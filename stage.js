@@ -56,7 +56,13 @@ vec3 act(int m,vec3 p,vec2 v,float id,inout vec3 n,out float fast){
   if(m==1)return bird(p,v,id,n,fast);
   if(m==0){float a=h(id)*6.283,z=h(id+.37)*2.-1.,r=1.2+3.6*pow(h(id+.71),.6);a+=t*.03/r;float q=sqrt(1.-z*z);return vec3(cos(a)*q*1.7,z,sin(a)*q)*r;}
   if(m==2){p.y+=sin(t*.9+p.z*.5)*.03;}
-  else if(m==3){float g=sin(t*.7+p.x*.9)+.5*sin(t*1.7+p.z*2.);p.x+=v.y*g*.05;p.y+=v.y*sin(t*2.6+id)*.006;p.z+=v.y*cos(t*.6+p.y)*.03;}
+  else if(m==3){
+    float g=sin(t*.7+p.x*.9)+.5*sin(t*1.7+p.z*2.);
+    float ru=uCat.w*smoothstep(1.3,0.0,length(p.xy-uCat.xy));
+    p.x+=v.y*(g*.05+sin(t*11.0+p.y*5.0)*ru*0.075);
+    p.y+=v.y*(sin(t*2.6+id)*.006+cos(t*9.5+p.x*4.0)*ru*0.045);
+    p.z+=v.y*(cos(t*.6+p.y)*.03+sin(t*10.0+id)*ru*0.05);
+  }
   else if(m==4){p.z+=sin(t*.8+p.y*1.4)*.015;}
   else if(m==5){
     float seg=floor(v.y*16.0+0.5)/16.0;
@@ -294,7 +300,10 @@ function draw(now){
   gl.uniform1f(U.uScroll,menu?0:scroll*.6);gl.uniform1f(U.uPtrF,still?0:ptr.f);gl.uniform2f(U.uPtr,ptr.x*asp*2,ptr.y*2);gl.uniform1f(U.uGain,f*(menu&&mobile?.5:1));
   gl.uniform1f(U.uBeat,fly.beat);gl.uniform1f(U.uBlur,still?.25:3.4);gl.uniform1f(U.uFan,fly.fan);gl.uniform4f(U.uSway,lim(fly.bx,.55),lim(fly.bz,.45),lim(fly.qx,.8),lim(fly.qz,.6));
   var pm=window.__pantherMeadow;
-  if(B&&B.sc.mode===5&&pm&&pm.active){
+  var pt=window.__pantherTree;
+  if(B&&B.sc.mode===3&&pt&&pt.active){
+    catCol.x=pt.tx;catCol.z=pt.ty;catCol.r=1.1;catCol.w=pt.rustle;
+  }else if(B&&B.sc.mode===5&&pm&&pm.active){
     var mx=pm.nx*2.6,mz=(pm.depthZ*2-1)*2.4;
     catCol.wx+=(catCol.x-catCol.wx)*Math.min(1,dt*3.2);
     catCol.wz+=(catCol.z-catCol.wz)*Math.min(1,dt*3.2);

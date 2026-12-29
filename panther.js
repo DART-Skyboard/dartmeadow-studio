@@ -204,7 +204,7 @@ gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
 gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
 
 /* Fetch binary cloud (v12: full 3D muscular breadth, 38-bone dense spine, seamless solid-shell & kink-free tail) */
-var binUrl='/forms/panther.bin?v=16';
+var binUrl='/forms/panther.bin?v=17';
 fetch(binUrl).then(function(r){if(!r.ok)throw new Error('panther.bin '+r.status);return r.arrayBuffer()}).then(function(buf){
   var dv=new DataView(buf);
   var magic=dv.getUint32(0,true);
@@ -236,11 +236,11 @@ fetch(binUrl).then(function(r){if(!r.ok)throw new Error('panther.bin '+r.status)
 
 /* ---------------- Real Big-Cat Audio Engine (preloaded real recordings via Web Audio + HTMLAudio fallback) ---------------- */
 var SOUND_FILES={
-  growl:['/sounds/panther_growl_1.mp3?v=16','/sounds/panther_growl_2.mp3?v=16'],
-  snarl:['/sounds/panther_growl_2.mp3?v=16'],
-  rumble:['/sounds/panther_growl_1.mp3?v=16']
+  growl:['/sounds/panther_growl_1.mp3?v=17','/sounds/panther_growl_2.mp3?v=17'],
+  snarl:['/sounds/panther_growl_2.mp3?v=17'],
+  rumble:['/sounds/panther_growl_1.mp3?v=17']
 };
-var ALL_SOUND_URLS=['/sounds/panther_growl_1.mp3?v=16','/sounds/panther_growl_2.mp3?v=16'];
+var ALL_SOUND_URLS=['/sounds/panther_growl_1.mp3?v=17','/sounds/panther_growl_2.mp3?v=17'];
 var audioCtx=null;
 var rawAudio={};
 var decodedAudio={};
@@ -363,7 +363,7 @@ var shoulderLiftL=0,shoulderLiftR=0; /* alternating shoulder-blade glide while c
 
 /* ---------------- 35-Clip Mocap/Keyframe Library & Seamless Cross-Fade Blender ---------------- */
 var CLIP_LIB=null;
-fetch('/forms/panther_clips.json?v=16').then(function(r){if(!r.ok)throw new Error('clips '+r.status);return r.json()}).then(function(j){
+fetch('/forms/panther_clips.json?v=17').then(function(r){if(!r.ok)throw new Error('clips '+r.status);return r.json()}).then(function(j){
   CLIP_LIB=j&&j.clips?j.clips:null;
 }).catch(function(){});
 
@@ -1065,6 +1065,31 @@ function startMeadowRoam(){
   meadow.y1=H*0.80;
   enter('meadow');
 }
+var tree={phase:'drop',t:0,dur:0.7,x0:0,y0:0,baseX:0,baseY:0,forkX:0,forkY:0,branchX:0,branchY:0,branchIdx:0,loungeSit:true};
+var treeTimer=18+Math.random()*8;
+function startTreeClimb(forcedBranch){
+  if(document.body.dataset.page!=='studio')return false;
+  var mob=W<=820;
+  var branches=mob
+    ? [[W*0.36,H*0.29],[W*0.64,H*0.27],[W*0.42,H*0.35]]
+    : [[W*0.65,H*0.36],[W*0.79,H*0.32],[W*0.67,H*0.45]];
+  var bi=(forcedBranch!==undefined)?(forcedBranch%branches.length):((Math.random()*branches.length)|0);
+  introStep=6;
+  tree.phase='drop';
+  tree.t=0;tree.dur=0.68;
+  tree.x0=px;tree.y0=py;
+  tree.baseX=mob?W*0.50:W*0.73;
+  tree.baseY=mob?H*0.56:H*0.86;
+  tree.forkX=mob?W*0.50:W*0.735;
+  tree.forkY=mob?H*0.39:H*0.50;
+  tree.branchX=branches[bi][0];
+  tree.branchY=branches[bi][1];
+  tree.branchIdx=bi;
+  tree.loungeSit=Math.random()<0.55;
+  treeTimer=20+Math.random()*10;
+  enter('tree');
+  return true;
+}
 var trans={
   kind:'leap',
   phase:'approach',
@@ -1364,6 +1389,134 @@ function updateBehavior(dt){
         collectPerches();
         var backP=perches[0]||null;
         if(backP){curPerch=null;startTransition(backP,'leap');}
+        else{enter('perch');pickPerchAction('sit');}
+      }
+      return;
+    }
+  }
+
+  /* ---------- /studio/ 3D VOLUMETRIC TREE CLIMBING & BRANCH LOUNGING ---------- */
+  if(state==='tree'){
+    tree.t+=dt;
+    var tu=clamp(tree.t/Math.max(0.1,tree.dur),0,1);
+    var su=smoothstep(tu);
+    if(tree.phase==='drop'){
+      setTailMood('play');
+      allowLowFeet=true;
+      var dropX=lerp(tree.x0,clamp(tree.x0+(tree.baseX-tree.x0)*0.25,scale*0.6,W-scale*0.6),su);
+      px=dropX;
+      py=lerp(tree.y0,tree.baseY,su)-Math.sin(tu*Math.PI)*34;
+      ground=py;
+      depthZ=lerp(0.0,0.12,su);
+      headingDir=tree.baseX>=px?1:-1;
+      pose.yaw=headingYaw(headingDir);
+      pose.pitch=Math.sin(tu*Math.PI)*-0.26;
+      setFeetLeap(tu);
+      if(tu>=1){tree.phase='sprint_to_tree';tree.t=0;tree.dur=1.20;tree.x0=px;tree.y0=py;}
+      return;
+    }
+    if(tree.phase==='sprint_to_tree'){
+      setTailMood('play');
+      px=lerp(tree.x0,tree.baseX,su);
+      py=lerp(tree.y0,tree.baseY,su);
+      ground=py;
+      depthZ=lerp(0.12,0.52,su);
+      headingDir=tree.baseX>=tree.x0?1:-1;
+      pose.yaw=headingYaw(headingDir);
+      gait(dt,true,1.80);
+      if(tu>=1){tree.phase='climb_trunk';tree.t=0;tree.dur=1.50;tree.x0=px;tree.y0=py;}
+      return;
+    }
+    if(tree.phase==='climb_trunk'){
+      setTailMood('alert');
+      allowLowFeet=true;
+      px=lerp(tree.baseX,tree.forkX,su)+Math.sin(tree.t*9.0)*3.5;
+      py=lerp(tree.baseY,tree.forkY,su);
+      ground=py;
+      depthZ=lerp(0.52,0.48,su);
+      headingDir=tree.branchX<tree.forkX?-1:1;
+      pose.yaw=headingYaw(headingDir);
+      pose.lie*=0.8;pose.sit*=0.8;pose.rear*=0.8;
+      /* Pitch sharply upward hugging the vertical trunk with rhythmic alternating climbing strides! */
+      pose.pitch=lerp(0.25,1.12,Math.min(1,tu*3.5))*(tu>0.82?lerp(1,0.45,(tu-0.82)/0.18):1);
+      pose.spineArch=0.14+Math.sin(tree.t*10.0)*0.08;
+      pose.headPitch=-0.22;
+      var cph=tree.t*7.5;
+      lerpFeet([
+        [0.86+Math.sin(cph)*0.16, 0.22+Math.cos(cph)*0.14],
+        [0.64-Math.sin(cph)*0.16, 0.18-Math.cos(cph)*0.14],
+        [-0.78-Math.sin(cph)*0.16, 0.08+Math.cos(cph)*0.10],
+        [-0.58+Math.sin(cph)*0.16, 0.08-Math.cos(cph)*0.10]
+      ],0.30,[0,0,0,0]);
+      if(tu>=1){tree.phase='climb_branch';tree.t=0;tree.dur=0.95;tree.x0=px;tree.y0=py;}
+      return;
+    }
+    if(tree.phase==='climb_branch'){
+      setTailMood('stalk');
+      px=lerp(tree.forkX,tree.branchX,su);
+      py=lerp(tree.forkY,tree.branchY,su)-Math.sin(tu*Math.PI)*12;
+      ground=py;
+      depthZ=lerp(0.48,0.44,su);
+      headingDir=tree.branchX<tree.forkX?-1:1;
+      pose.yaw=headingYaw(headingDir);
+      pose.pitch=lerp(0.50,0.06,su);
+      gait(dt,true,1.15);
+      if(tu>=1){tree.phase='lounge';tree.t=0;tree.dur=4.4;}
+      return;
+    }
+    if(tree.phase==='lounge'){
+      setTailMood('idle');
+      px=tree.branchX;py=tree.branchY;ground=py;
+      depthZ=0.44;
+      /* Face back toward the /studio/ text while surveying from the branch! */
+      headingDir=-1;
+      pose.yaw+=wrapAng(headingYaw(headingDir)-pose.yaw)*Math.min(1,dt*4.5);
+      var lk=smoothstep(Math.min(1,tree.t/0.75))*(tree.t>tree.dur-0.65?smoothstep((tree.dur-tree.t)/0.65):1);
+      pose.pitch*=0.85;pose.spineArch*=0.85;pose.spineCurve*=0.85;pose.walkSway*=0.85;
+      if(tree.loungeSit){
+        pose.sit=lk;pose.lie*=0.85;
+        pose.rootY=lerp(0.77,0.52,lk);
+        if(lk>0.2)setFeetSit();else setFeetStand(0.20);
+      }else{
+        pose.lie=lk;pose.sit*=0.85;
+        pose.rootY=lerp(0.77,0.34,lk);
+        if(lk>0.2)setFeetLie(lk);else setFeetStand(0.20);
+      }
+      pose.headYaw=Math.sin(tree.t*1.1)*0.34*lk;
+      pose.headPitch=-0.10+Math.sin(tree.t*0.8)*0.08*lk;
+      if(tu>=1){tree.phase='descend';tree.t=0;tree.dur=0.88;tree.x0=px;tree.y0=py;}
+      return;
+    }
+    if(tree.phase==='descend'){
+      setTailMood('play');
+      allowLowFeet=true;
+      pose.sit*=0.8;pose.lie*=0.8;
+      px=lerp(tree.x0,tree.baseX-40,su);
+      py=lerp(tree.y0,tree.baseY,su)-Math.sin(tu*Math.PI)*42;
+      ground=py;
+      depthZ=lerp(0.44,0.48,su);
+      headingDir=-1;
+      pose.yaw=headingYaw(-1);
+      pose.pitch=-0.38*Math.sin(tu*Math.PI);
+      setFeetLeap(tu);
+      if(tu>=1){tree.phase='sprint_back';tree.t=0;tree.dur=1.25;tree.x0=px;tree.y0=py;}
+      return;
+    }
+    if(tree.phase==='sprint_back'){
+      setTailMood('play');
+      var targetX=clamp(W*0.28,scale,W-scale);
+      px=lerp(tree.x0,targetX,su);
+      py=lerp(tree.y0,H*0.82,su);
+      ground=py;
+      depthZ=lerp(0.48,0.0,su);
+      headingDir=-1;
+      pose.yaw=headingYaw(-1);
+      gait(dt,true,1.95);
+      if(tu>=1){
+        depthZ=0;
+        collectPerches();
+        var randP=perches.length?perches[(Math.random()*perches.length)|0]:null;
+        if(randP){curPerch=null;startTransition(randP,'leap');}
         else{enter('perch');pickPerchAction('sit');}
       }
       return;
@@ -1852,6 +2005,10 @@ function updateBehavior(dt){
     setFeetStand(0.20);
   }
 
+  if(document.body.dataset.page==='studio'&&!(document.getElementById('menu')&&document.getElementById('menu').open)){
+    treeTimer-=dt;
+    if(treeTimer<=0&&stateT>1.2){startTreeClimb();return;}
+  }
   if(stateT>=actionDur){
     pose.yaw=headingYaw(headingDir);
     if(document.body.dataset.page==='contact'&&Math.random()<0.42){
@@ -1976,6 +2133,8 @@ function frame(now){
   var spd=Math.hypot(px-prevPx,py-prevPy)/Math.max(0.008,dt)/Math.max(80,scale);
   prevPx=px;prevPy=py;
   window.__pantherMeadow={active:state==='meadow',nx:(px/Math.max(1,W))*2-1,depthZ:depthZ,speed:clamp(spd,0,2.5),px:px,py:py};
+  var tRustle=(state==='tree'&&(tree.phase==='climb_trunk'||tree.phase==='climb_branch'||tree.phase==='lounge'||tree.phase==='descend'))?(tree.phase==='lounge'?0.45:1.0):0;
+  window.__pantherTree={active:tRustle>0,tx:(px/Math.max(1,W))*2-1,ty:1-(py/Math.max(1,H))*2,rustle:tRustle,phase:state==='tree'?tree.phase:null};
   gl.clearColor(0,0,0,0);gl.clearDepth(1.0);
   gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   gl.useProgram(prog);gl.bindVertexArray(vao);
@@ -2012,7 +2171,7 @@ var api={
       yaw:pose.yaw,pitch:pose.pitch,rootY:pose.rootY,
       lie:pose.lie,sit:pose.sit,rear:pose.rear,jaw:pose.jaw,
       spineArch:pose.spineArch,spineCurve:pose.spineCurve,
-      depthZ:depthZ,meadowPhase:state==='meadow'?meadow.phase:null,
+      depthZ:depthZ,meadowPhase:state==='meadow'?meadow.phase:null,treePhase:state==='tree'?tree.phase:null,
       clipCount:CLIP_LIB?Object.keys(CLIP_LIB).length:0,activeClip:clipPlayer.active?clipPlayer.name:null,
       nb:NB,count:COUNT,total:TOTAL,page:document.body.dataset.page
     };
@@ -2109,6 +2268,7 @@ var api={
     return true;
   },
   roamMeadow:function(){startMeadowRoam();return true;},
+  climbTree:function(branchIdx){return startTreeClimb(branchIdx);},
   bones:function(){return Array.from(wp)},
   _set:function(o){
     if(o.manual!==undefined)manualPose=!!o.manual;
