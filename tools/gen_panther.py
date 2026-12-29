@@ -21,7 +21,7 @@ Binary format:
 import os, struct, math, subprocess
 import numpy as np
 from PIL import Image, ImageDraw
-from scipy.ndimage import distance_transform_edt, gaussian_filter, binary_closing
+from scipy.ndimage import distance_transform_edt, gaussian_filter, binary_closing, label
 from scipy.spatial import cKDTree
 
 SRC_PNG = "/home/box/agent-data/agents/5c66a4f3-22f0-4d2e-bcf2-427852431fd7/attachments/828a1b3c3e0b71c70b98c4b22c49b28930e7b79ed857adb6d276a0f88193f3d2.png"
@@ -42,8 +42,9 @@ B = dict(
     RNh=28, RNt=29, RNs=30, RNk=31, RNp=32,
     RFh=33, RFt=34, RFs=35, RFk=36, RFp=37,
     ribCage1=38, ribCage2=39, ribCage3=40, sternum=41, ribNear=42, ribFar=43,
+    tail7=44, tail8=45, tail9=46, tail10=47, tail11=48, tail12=49, tail13=50,
 )
-NB = 44
+NB = 51
 SCALE_P = 2.0
 
 SPINE_CHAIN = [
@@ -51,10 +52,7 @@ SPINE_CHAIN = [
     B["rib1"], B["rib2"], B["rib3"],
     B["chest"], B["neck1"], B["neck2"], B["head"],
 ]
-TAIL_CHAIN = [
-    B["pelvis"], B["tail0"], B["tail1"], B["tail2"],
-    B["tail3"], B["tail4"], B["tail5"], B["tail6"],
-]
+TAIL_CHAIN = [B["pelvis"]] + [B[f"tail{i}"] for i in range(14)]
 FN_CHAIN = [B["chest"], B["FNs"], B["FNu"], B["FNf"], B["FNp"]]
 FF_CHAIN = [B["chest"], B["FFs"], B["FFu"], B["FFf"], B["FFp"]]
 RN_CHAIN = [B["pelvis"], B["RNh"], B["RNt"], B["RNs"], B["RNk"], B["RNp"]]
@@ -73,7 +71,14 @@ def load_cropped():
     crop = crop.resize((W, H), Image.LANCZOS)
     rgb = np.array(crop, dtype=np.float32) / 255.0
     lum = rgb.max(axis=2)
-    fg = lum > 0.045
+    fg_raw = lum > 0.062
+    lbl_img, n_cc = label(fg_raw)
+    if n_cc > 1:
+        sizes = np.bincount(lbl_img.ravel())
+        sizes[0] = 0
+        fg = lbl_img == int(sizes.argmax())
+    else:
+        fg = fg_raw
     aspect = (x1 - x0 + 1) / float(y1 - y0 + 1)
     return rgb, fg, W, H, aspect
 
@@ -103,18 +108,14 @@ def build_rest_skeleton(aspect):
     sr("earN",    0.89, 0.940, +0.105)
     sr("earF",    0.89, 0.940, -0.105)
 
-    # 7-joint S-curve tail
-    tail_uv = [
-        (0.24, 0.77),
-        (0.18, 0.68),
-        (0.12, 0.58),
-        (0.04, 0.55),
-        (0.015, 0.66),
-        (0.075, 0.76),
-        (0.165, 0.855),
-    ]
-    for i, (tu, tv) in enumerate(tail_uv):
-        sr(f"tail{i}", tu, tv, 0.0)
+    # 14-joint STRAIGHT HORIZONTAL tail in default bind pose, progressively shorter toward tip!
+    seg_lens = np.geomspace(0.110, 0.044, 14)
+    seg_lens = seg_lens / float(seg_lens.sum()) * 1.12
+    x_cur = float(rest[B["pelvis"], 0]) - 0.095
+    y_tail = float(rest[B["pelvis"], 1]) - 0.008
+    for i in range(14):
+        rest[B[f"tail{i}"]] = (x_cur, y_tail, 0.0)
+        x_cur -= float(seg_lens[i])
 
     # 6 real anatomical Ribcage + Sternum bones branching down off thoracic spine
     sr("ribCage1", 0.51, 0.74, 0.0)
@@ -332,12 +333,15 @@ def generate():
     weight_map[fg & (U > 0.48) & (U < 0.72) & (V > 0.54)] *= 1.35
     weight_map[fg & (V < 0.14)] *= 1.35
 
-    ys_fg, xs_fg = np.where(fg)
+    # Sample body+head+jaw+legs ONLY from non-tail foreground (tail is sculpted straight & smoothly tapered in 3D!)
+    fg_body = fg & (reg != 4)
+    ys_fg, xs_fg = np.where(fg_body)
     probs = weight_map[ys_fg, xs_fg]
     probs /= probs.sum()
 
-    N_SURF = 90000
-    N_VOL  = 25500
+    N_SURF = 80000
+    N_VOL  = 22500
+    N_TAIL = 13000
     N_HERO = 4500
 
     def depth_profile(u, v, rid, ds, dr, lval):
@@ -519,6 +523,7 @@ def generate():
         ob1 = np.where(sw, top2[:, 0], top2[:, 1]).astype(np.uint8)
         ow0 = np.where(sw, wb, wa)
         ow1 = np.where(sw, wa, wb)
+        ob1 = np.where(ow1 > 1e-5, ob1, ob0).astype(np.uint8)
         obw = np.clip(ow0 / (ow0 + ow1 + 1e-6), 0.0, 1.0).astype(np.float32)
 
         if allowed_chain is not None:
@@ -544,16 +549,84 @@ def generate():
     transfer_from_verts(low_pos_z, body_pos[vm_pos], body_b0[vm_pos], body_b1[vm_pos], body_bw[vm_pos], k=12)
     transfer_from_verts(low_neg_z, body_pos[vm_neg], body_b0[vm_neg], body_b1[vm_neg], body_bw[vm_neg], k=12)
 
-    # 3. Tail (rid == 4): strictly consecutive Blender heat weights along full S-curve to real tip (0.165, 0.855)!
-    m4 = rid == 4
-    transfer_from_verts(m4, tail_pos, tail_b0, tail_b1, tail_bw, k=10, allowed_chain=TAIL_CHAIN)
+    # 3. Synthesize 13,000 silky-smooth STRAIGHT tapered 3D volumetric tail particles along tail0..tail13!
+    t_x0 = float(rest[B["pelvis"], 0]) - 0.045
+    t_x1 = float(rest[B["tail13"], 0]) - 0.032
+    t_y0 = float(rest[B["pelvis"], 1]) - 0.008
+    t_len = t_x0 - t_x1
+    n_tsurf = 9600
+    n_tvol  = N_TAIL - n_tsurf
+    # Bias slightly denser toward tip so tip stays crisp & solid even at tight curls
+    s_all = np.concatenate([rng.rand(n_tsurf) ** 0.92, rng.rand(n_tvol) ** 0.95]).astype(np.float32)
+    tx = t_x0 - s_all * t_len
+    # Smooth anatomical feline radius taper from thick rump base -> sleek rounded tip
+    r_base = 0.084 * ((1.0 - s_all) ** 1.25) + 0.023 * s_all
+    tip_cap = np.where(s_all > 0.96, np.sqrt(np.clip(1.0 - ((s_all - 0.96) / 0.04) ** 2, 0.04, 1.0)), 1.0)
+    r_t = r_base * tip_cap
+    ang_t = rng.uniform(0.0, 2.0 * math.pi, N_TAIL).astype(np.float32)
+    rad_frac = np.concatenate([
+        rng.uniform(0.84, 1.0, n_tsurf),
+        np.sqrt(rng.uniform(0.0, 0.80, n_tvol))
+    ]).astype(np.float32)
+    ty = t_y0 + r_t * rad_frac * np.sin(ang_t)
+    tz = r_t * rad_frac * np.cos(ang_t)
+    tnx = np.where(s_all > 0.96, -0.55, 0.0).astype(np.float32)
+    tny = np.sin(ang_t).astype(np.float32)
+    tnz = np.cos(ang_t).astype(np.float32)
+    # Match exact Blue Panther layered dorsal cyan-cobalt -> royal blue -> midnight navy shading
+    dorsal = np.clip(tny * 0.5 + 0.5, 0.0, 1.0)
+    tip_glow = np.clip((s_all - 0.55) / 0.45, 0.0, 1.0) * 0.14
+    tcol = np.zeros((N_TAIL, 3), dtype=np.float32)
+    tcol[:, 0] = 0.02 + 0.04 * dorsal + 0.02 * tip_glow
+    tcol[:, 1] = 0.14 + 0.44 * (dorsal ** 1.15) + 0.14 * tip_glow
+    tcol[:, 2] = 0.52 + 0.42 * (dorsal ** 0.75) + 0.06 * tip_glow
+    tcol[n_tsurf:] *= 0.68
+    tcol *= rng.uniform(0.92, 1.08, (N_TAIL, 1)).astype(np.float32)
+    tcol = np.clip(tcol, 0.0, 1.0)
+    tsz = np.concatenate([
+        0.56 + 0.30 * rng.rand(n_tsurf),
+        0.50 + 0.24 * rng.rand(n_tvol)
+    ]).astype(np.float32)
 
-    # Audit: zero non-tail particles on tail bones, zero tail particles on non-tail bones!
-    tail_only = np.array([B[f"tail{i}"] for i in range(7)], dtype=np.uint8)
+    # Transfer ultra-high-res Subsurf Blender heat weights to straight tail particles!
+    t_pts3d = np.stack([tx, ty, tz], axis=1).astype(np.float32)
+    t_tree = cKDTree(tail_pos)
+    t_dists, t_idxs = t_tree.query(t_pts3d, k=12)
+    t_inv = 1.0 / ((t_dists + 0.006) ** 2)
+    t_inv /= t_inv.sum(axis=1, keepdims=True)
+    t_acc = np.zeros((N_TAIL, NB), dtype=np.float32)
+    t_rows = np.arange(N_TAIL)[:, None]
+    np.add.at(t_acc, (t_rows, tail_b0[t_idxs]), t_inv * tail_bw[t_idxs])
+    np.add.at(t_acc, (t_rows, tail_b1[t_idxs]), t_inv * (1.0 - tail_bw[t_idxs]))
+    t_top2 = np.argpartition(t_acc, -2, axis=1)[:, -2:]
+    t_wa = t_acc[np.arange(N_TAIL), t_top2[:, 0]]
+    t_wb = t_acc[np.arange(N_TAIL), t_top2[:, 1]]
+    t_sw = t_wb > t_wa
+    tb0 = np.where(t_sw, t_top2[:, 1], t_top2[:, 0]).astype(np.uint8)
+    tb1 = np.where(t_sw, t_top2[:, 0], t_top2[:, 1]).astype(np.uint8)
+    tw0 = np.where(t_sw, t_wb, t_wa); tw1 = np.where(t_sw, t_wa, t_wb)
+    tbw = np.clip(tw0 / (tw0 + tw1 + 1e-6), 0.0, 1.0).astype(np.float32)
+    # Enforce strictly consecutive bones along 14-bone TAIL_CHAIN for silky kink-free FK
+    ord_t = {bid: i for i, bid in enumerate(TAIL_CHAIN)}
+    for j in range(N_TAIL):
+        if abs(ord_t.get(int(tb0[j]), -99) - ord_t.get(int(tb1[j]), -99)) > 1:
+            tb1[j] = tb0[j]; tbw[j] = 1.0
+
+    # Append straight tail arrays onto body arrays
+    x   = np.concatenate([x, tx]);     y   = np.concatenate([y, ty]);     z   = np.concatenate([z, tz])
+    nx  = np.concatenate([nx, tnx]);   ny  = np.concatenate([ny, tny]);   nz  = np.concatenate([nz, tnz])
+    col = np.concatenate([col, tcol]); sz  = np.concatenate([sz, tsz])
+    b0  = np.concatenate([b0, tb0]);   b1  = np.concatenate([b1, tb1]);   bw  = np.concatenate([bw, tbw])
+    rid = np.concatenate([rid, np.full(N_TAIL, 4, dtype=np.uint8)])
+    u   = np.concatenate([u, np.zeros(N_TAIL, dtype=np.float32)])
+    v   = np.concatenate([v, np.zeros(N_TAIL, dtype=np.float32)])
+
+    tail_only = np.array([B[f"tail{i}"] for i in range(14)], dtype=np.uint8)
     ghost_tail = int(((rid != 4) & (np.isin(b0, tail_only) | np.isin(b1, tail_only))).sum())
     tail_allow = np.array(TAIL_CHAIN, dtype=np.uint8)
+    m4 = rid == 4
     tail_bad = int((m4 & (~np.isin(b0, tail_allow) | ~np.isin(b1, tail_allow))).sum())
-    print(f"AUDIT Unified Shell: body+legs={int((rid!=4).sum())}, tail={int(m4.sum())}, tail_bad={tail_bad}, ghost_tail={ghost_tail}")
+    print(f"AUDIT Straight 14-Bone Tail + Unified Shell: body+legs={int((rid!=4).sum())}, tail={int(m4.sum())}, tail_bad={tail_bad}, ghost_tail={ghost_tail}")
     assert ghost_tail == 0 and tail_bad == 0
 
     # 4. Crisp Hinged Lower Jaw (100% lower jaw & chin below mouth split on jaw bone, fading smoothly into head at rear TMJ hinge!)

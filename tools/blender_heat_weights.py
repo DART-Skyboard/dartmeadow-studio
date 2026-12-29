@@ -25,8 +25,9 @@ B = dict(
     RFh=33, RFt=34, RFs=35, RFk=36, RFp=37,
     # 6 real anatomical Ribcage + Sternum bones branching off thoracic spine
     ribCage1=38, ribCage2=39, ribCage3=40, sternum=41, ribNear=42, ribFar=43,
+    tail7=44, tail8=45, tail9=46, tail10=47, tail11=48, tail12=49, tail13=50,
 )
-NB = 44
+NB = 51
 NAMES = [None] * NB
 for k, v in B.items():
     NAMES[v] = k
@@ -40,10 +41,11 @@ PARENTS = [
     0, 28, 29, 30, 31,
     0, 33, 34, 35, 36,
     3, 4, 5, 6, 4, 4,
+    19, 44, 45, 46, 47, 48, 49,
 ]
 
 PRIMARY_CHILD = {}
-for i in range(1, 38):
+for i in list(range(1, 38)) + list(range(44, 51)):
     p = PARENTS[i]
     if p not in PRIMARY_CHILD:
         PRIMARY_CHILD[p] = i
@@ -282,12 +284,11 @@ rib_set = {B["ribCage1"], B["ribCage2"], B["ribCage3"], B["sternum"], B["ribNear
 n_rib = sum(1 for a, b in zip(body_b0.tolist(), body_b1.tolist()) if a in rib_set or b in rib_set)
 print(f"Unified Body Heat Weights: {len(body_pos)} verts, active bones={len(set(body_b0.tolist())|set(body_b1.tolist()))}, ribcage_verts={n_rib}")
 
-# 2. Dedicated watertight Tail tube
-tail_obj = make_lofted_tube("TailShell",
-    [v3(B["pelvis"]), v3(B["tail0"]), v3(B["tail1"]), v3(B["tail2"]), v3(B["tail3"]), v3(B["tail4"]), v3(B["tail5"]), v3(B["tail6"])],
-    [0.095, 0.082, 0.068, 0.058, 0.052, 0.046, 0.040, 0.032],
-    [0.095, 0.082, 0.068, 0.058, 0.052, 0.046, 0.040, 0.032], 16, 5)
-tail_bones = {B["pelvis"], B["tail0"], B["tail1"], B["tail2"], B["tail3"], B["tail4"], B["tail5"], B["tail6"]}
+# 2. High-res Straight Smoothly-Tapered 14-Bone Tail Shell + Catmull-Clark Subsurf
+tail_pts = [v3(B["pelvis"])] + [v3(B[f"tail{i}"]) for i in range(14)] + [v3(B["tail13"]) + Vector((-0.035, 0.0, 0.0))]
+tail_rads = [0.096] + [float(0.084 * ((1.0 - i / 13.0) ** 1.25) + 0.023 * (i / 13.0)) for i in range(14)] + [0.018]
+tail_obj = make_lofted_tube("TailShell", tail_pts, tail_rads, tail_rads, 28, 5)
+tail_bones = {B["pelvis"]} | {B[f"tail{i}"] for i in range(14)}
 for bone in arm.data.bones:
     bone.use_deform = (B[bone.name] in tail_bones)
 
@@ -296,9 +297,16 @@ tail_obj.select_set(True); arm.select_set(True)
 bpy.context.view_layer.objects.active = arm
 bpy.ops.object.parent_set(type='ARMATURE_AUTO')
 
+# Catmull-Clark Subsurf (levels=2) on straight TailShell -> ultra-high-res smooth tail weights!
 bpy.ops.object.select_all(action='DESELECT')
 tail_obj.select_set(True)
 bpy.context.view_layer.objects.active = tail_obj
+tsub = tail_obj.modifiers.new("TailSubsurf", 'SUBSURF')
+tsub.levels = 2
+tsub.render_levels = 2
+bpy.ops.object.modifier_apply(modifier="TailSubsurf")
+print(f"High-Res Straight Tail Shell (post-Subsurf): {len(tail_obj.data.vertices)} verts, {len(tail_obj.data.polygons)} polys")
+
 bpy.ops.object.mode_set(mode='WEIGHT_PAINT')
 bpy.ops.object.vertex_group_smooth(group_select_mode='ALL', factor=0.55, repeat=6, expand=0.0)
 bpy.ops.object.vertex_group_limit_total(group_select_mode='ALL', limit=2)
