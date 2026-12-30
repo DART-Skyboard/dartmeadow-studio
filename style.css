@@ -127,6 +127,14 @@ section+section{margin-top:clamp(4.5rem,10vw,10rem)}
 .reel-nav button,.copy{min-height:2.9rem;padding:0 1.3rem;border:1.5px solid var(--ink);background:#000;font-weight:600}
 .reel-nav button:hover,.copy:hover{background:var(--ink);color:#000}
 
+.film{padding:0 var(--gut)}
+.film a{position:relative;display:block;text-decoration:none}
+.film img,.film iframe{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;object-position:50% 30%;border:0;background:#000}
+.film a::after{content:"";position:absolute;inset:0;background:linear-gradient(15deg,rgba(0,0,0,.75),transparent 50%);pointer-events:none}
+.film .btn{position:absolute;z-index:1;left:clamp(1rem,3vw,2.5rem);bottom:clamp(1rem,3vw,2.5rem)}
+.film a:hover .btn{padding-right:3.4rem}
+.film p{margin-top:.7rem;color:var(--soft)}
+
 /* studio */
 .does{padding:0 var(--gut)}
 .does dl{margin-top:clamp(1.5rem,3vw,3rem)}
