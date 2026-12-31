@@ -45,7 +45,7 @@ img[data-dm-nest]{transition:opacity .5s}
 @media(prefers-reduced-motion:reduce){.dms-card *{transition:none!important}}`;
 var st=document.createElement('style');st.textContent=css;document.head.appendChild(st);
 var card=document.querySelector('a[data-dm-studio]'),perch=null,nest=document.querySelector('img[data-dm-nest]');
-function still_(){if(nest)nest.style.opacity='';if(perch&&!perch.firstChild){var i=new Image();i.src=ORIGIN+'/img/app-512.png?v=29';i.alt='';perch.appendChild(i)}}
+function still_(){if(nest)nest.style.opacity='';if(perch&&!perch.firstChild){var i=new Image();i.src=ORIGIN+'/img/app-512.png?v=30';i.alt='';perch.appendChild(i)}}
 if(card){card.className='dms-card';card.removeAttribute('style');
   card.innerHTML='<span><span class="dms-t"><span>DART Meadow</span> <span>Studio</span></span><span class="dms-p">Film and game productions, and the tools to make them.</span><span class="dms-b">Enter the studio</span></span><span class="dms-perch" aria-hidden="true"></span>';
   perch=card.querySelector('.dms-perch')}

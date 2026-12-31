@@ -2,7 +2,7 @@
 """Writes the site's HTML pages. Run from the repo root after editing: python3 tools/build.py
 The shared parts (head, header, menu, footer) are here once; each page's own content is in PAGES."""
 import pathlib
-V='29'   # raise this when style.css, site.js or stage.js changes
+V='30'   # raise this when style.css, site.js or stage.js changes
 SITE='https://dartmeadow.studio'
 NAV=[('/','Home','bird'),('/projects/','Projects','board'),('/studio/','Studio','tree'),('/people/','People','person'),('/contact/','Contact','meadow')]
 nav=lambda s=False:''.join(f'<li><a href="{u}"'+(f' data-scene="{c}"' if s else '')+f'>{t}</a></li>' for u,t,c in NAV)
@@ -109,13 +109,13 @@ PAGES={
 </section>
 <section class="feature">
 <a href="/projects/coral/">
-<img src="/img/panther-roar.webp" width="1200" height="630" alt="A blue panther roaring in tall grass, with a beach, calm sea and rocky islets behind it.">
+<img src="/img/coral-roar.webp" width="1920" height="1008" alt="Coral, a blue panther with sleek fur, roaring on a beach with palm trees, white clouds and the sea behind her.">
 <div><h2>Coral</h2><p>Run, climb and swim as a blue panther on a living island. Playable in the browser, still in development.</p></div>
 </a>
 </section>
 <section class="feature">
 <a href="/projects/meadow-sculpt/">
-<img loading="lazy" src="/img/sculpt-feature.webp" width="1920" height="1080" alt="A huge old tree with twisting roots and thousands of leaves, open in the Meadow Sculpt app on a tablet.">
+<img loading="lazy" src="/img/sculpt-feature.webp" width="1660" height="995" alt="A huge old tree with twisting roots and thousands of leaves, open in the Meadow Sculpt app on a tablet.">
 <div><h2>Meadow Sculpt</h2><p>Sculpt, paint and dress 3D models on a tablet, with live cloth and fur.</p></div>
 </a>
 </section>
@@ -186,15 +186,15 @@ PAGES={
 </section>
 <section class="film">
 <a href="https://youtu.be/guWYNvzeq2s" data-yt="guWYNvzeq2s" data-title="Coral on YouTube">
-<img loading="lazy" src="/img/panther-roar.webp" width="1200" height="630" alt="A blue panther roaring in tall grass, with a beach, calm sea and rocky islets behind it.">
+<img loading="lazy" src="/img/coral-roar.webp" width="1920" height="1008" alt="Coral, a blue panther with sleek fur, roaring on a beach with palm trees, white clouds and the sea behind her.">
 <span class="btn">Watch the video</span></a>
 <p>Coral on YouTube, 8 minutes. The video loads from YouTube when you press play.</p>
 </section>
 <section class="shots">
 <div class="reel" tabindex="0" role="region" aria-label="Screenshots. Scroll sideways to see more.">
-'''+shot('panther-trail','The blue panther walking through grass beside a dirt trail, with a giant tree and a rocky hill ahead.','By the trail to the Elder Tree')
-+shot('panther-climb','The blue panther climbing the trunk of a huge tree, seen from behind.','Up the Elder Tree')
-+shot('panther-lookout','The blue panther roaring on a grassy height above the sea, beside a glowing glass shard.','A roar and a sun-shard above the sea')+'''
+'''+shot('coral-trail','Coral prowling through grass and ferns beside a dirt trail, with the roots of a giant ivy-covered tree ahead.','By the trail to the Elder Tree')
++shot('coral-climb','Coral climbing the deep-cut bark of a huge tree, seen from behind, with a tree fort and rope ladders in the distance.','Up the Elder Tree')
++shot('coral-lookout','Coral roaring on a grassy height above the sea, under a wide sky of small clouds.','A roar from the Lookout, high above the sea')+'''
 </div>
 <div class="reel-nav"><button type="button" data-reel="prev">Previous</button><button type="button" data-reel="next">Next</button></div>
 </section>
@@ -202,7 +202,7 @@ PAGES={
 <h2>Credits</h2>
 '''+credits([('Concept and direction','Justin Venable'),('The blue panther','Justin Venable')])+'''
 <p>The game is built on three.js and cannon-es, both open source. <a href="https://github.com/dartsolarpunk/coral">See the code</a>.</p>
-</section>'''),
+</section>''',share='share-coral.jpg',salt='Coral, a blue panther, roaring on a beach with palm trees and the sea behind her.'),
 
 'projects/meadow-sculpt/index.html':page('/projects/meadow-sculpt/','Meadow Sculpt | DART Meadow Studio','A 3D sculpting app for Android tablets and phones. Sculpt, paint and dress models, with live cloth and fur.','game','meadow','''
 <section class="lead">
@@ -211,8 +211,8 @@ PAGES={
 <div class="row"><a class="btn" href="https://github.com/dartsolarpunk/meadow--sculpt">See the repository</a><a class="back" href="/projects/">All projects</a></div>
 </section>
 <section class="wide-pic">
-<img src="/img/sculpt-coral.webp" width="1920" height="1200" alt="Coral, a blue panther with a coat of fine fur, standing on a grid in the Meadow Sculpt app, with brushes down the left side.">
-<p>Coral, the panther from our second game, open in Meadow Sculpt on a tablet.</p>
+<img src="/img/sculpt-coral.webp" width="1660" height="930" alt="Coral, a blue panther with a coat of fine fur, standing on a grid in the Meadow Sculpt app.">
+<p>Coral, the panther from our second game, as a Meadow Sculpt project.</p>
 </section>
 <section class="split">
 <div class="prose"><p>A digital clay studio that runs on the tablet itself. Push, carve, smooth and paint with a finger or a pen, starting from a sphere, a cube, a plane or a human figure.</p>
