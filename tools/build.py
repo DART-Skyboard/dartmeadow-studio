@@ -2,7 +2,7 @@
 """Writes the site's HTML pages. Run from the repo root after editing: python3 tools/build.py
 The shared parts (head, header, menu, footer) are here once; each page's own content is in PAGES."""
 import pathlib
-V='28'   # raise this when style.css, site.js or stage.js changes
+V='29'   # raise this when style.css, site.js or stage.js changes
 SITE='https://dartmeadow.studio'
 NAV=[('/','Home','bird'),('/projects/','Projects','board'),('/studio/','Studio','tree'),('/people/','People','person'),('/contact/','Contact','meadow')]
 nav=lambda s=False:''.join(f'<li><a href="{u}"'+(f' data-scene="{c}"' if s else '')+f'>{t}</a></li>' for u,t,c in NAV)
@@ -22,7 +22,7 @@ FOOT=f'''<footer class="foot">
 {social}
 <p>DART Meadow Studio is part of Radical Deepscale LLC. © 2026. No cookies on this site.</p>
 </footer>'''
-def page(path,title,desc,name,scene,main,foot=True,robots=''):
+def page(path,title,desc,name,scene,main,foot=True,robots='',share='share.jpg',salt='DART Meadow Studio, with a hummingbird made of points of light.'):
     url=SITE+path
     return f'''<!doctype html>
 <html lang="en">
@@ -39,7 +39,10 @@ def page(path,title,desc,name,scene,main,foot=True,robots=''):
 <meta property="og:title" content="{title}">
 <meta property="og:description" content="{desc}">
 <meta property="og:url" content="{url}">
-<meta property="og:image" content="{SITE}/img/share.jpg?v={V}">
+<meta property="og:image" content="{SITE}/img/{share}?v={V}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="{salt}">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/img/favicon.ico" sizes="any">
 <link rel="apple-touch-icon" href="/img/apple-touch-icon.png?v={V}">
@@ -93,10 +96,10 @@ PAGES={
 </div>
 </section>''',foot=False),
 
-'projects/index.html':page('/projects/','Projects | DART Meadow Studio','Games, Blender tools, music and animation from DART Meadow Studio.','projects','board','''
+'projects/index.html':page('/projects/','Projects | DART Meadow Studio','Games, a 3D sculpting app, Blender tools, music and animation from DART Meadow Studio.','projects','board','''
 <section class="lead">
 <h1>Projects</h1>
-<p>Two games you can play now, five free tools for Blender, and music and animation under the Dry Meadow name.</p>
+<p>Two games you can play now, a 3D sculpting app, five free tools for Blender, and music and animation under the Dry Meadow name.</p>
 </section>
 <section class="feature">
 <a href="/projects/journey-of-the-skyboard/">
@@ -108,6 +111,12 @@ PAGES={
 <a href="/projects/coral/">
 <img src="/img/panther-roar.webp" width="1200" height="630" alt="A blue panther roaring in tall grass, with a beach, calm sea and rocky islets behind it.">
 <div><h2>Coral</h2><p>Run, climb and swim as a blue panther on a living island. Playable in the browser, still in development.</p></div>
+</a>
+</section>
+<section class="feature">
+<a href="/projects/meadow-sculpt/">
+<img loading="lazy" src="/img/sculpt-feature.webp" width="1920" height="1080" alt="A huge old tree with twisting roots and thousands of leaves, open in the Meadow Sculpt app on a tablet.">
+<div><h2>Meadow Sculpt</h2><p>Sculpt, paint and dress 3D models on a tablet, with live cloth and fur.</p></div>
 </a>
 </section>
 <section class="tools">
@@ -195,6 +204,47 @@ PAGES={
 <p>The game is built on three.js and cannon-es, both open source. <a href="https://github.com/dartsolarpunk/coral">See the code</a>.</p>
 </section>'''),
 
+'projects/meadow-sculpt/index.html':page('/projects/meadow-sculpt/','Meadow Sculpt | DART Meadow Studio','A 3D sculpting app for Android tablets and phones. Sculpt, paint and dress models, with live cloth and fur.','game','meadow','''
+<section class="lead">
+<h1>Meadow Sculpt</h1>
+<p>Sculpt, paint and dress 3D models on a tablet, with live cloth and fur.</p>
+<div class="row"><a class="btn" href="https://github.com/dartsolarpunk/meadow--sculpt">See the repository</a><a class="back" href="/projects/">All projects</a></div>
+</section>
+<section class="wide-pic">
+<img src="/img/sculpt-coral.webp" width="1920" height="1200" alt="Coral, a blue panther with a coat of fine fur, standing on a grid in the Meadow Sculpt app, with brushes down the left side.">
+<p>Coral, the panther from our second game, open in Meadow Sculpt on a tablet.</p>
+</section>
+<section class="split">
+<div class="prose"><p>A digital clay studio that runs on the tablet itself. Push, carve, smooth and paint with a finger or a pen, starting from a sphere, a cube, a plane or a human figure.</p>
+<p>Then dress the model. Grow and comb fur right on the sculpt, or drape a garment over it and press play to watch the cloth fall. When it is done, take it to Blender, a game engine or a 3D printer.</p></div>
+<dl class="facts">
+<div><dt>Runs on</dt><dd>Android tablets and phones</dd></div>
+<div><dt>Brushes</dt><dd>21, from Clay and Crease to Grab and Snake Hook</dd></div>
+<div><dt>Exports</dt><dd>GLB, glTF, OBJ, STL, PLY, 3MF and .blend</dd></div>
+<div><dt>With Claude</dt><dd>Optional. Connect your own Claude and it can work on the model with you</dd></div>
+<div><dt>App store</dt><dd>Coming soon</dd></div>
+</dl>
+</section>
+<section class="shots">
+<div class="reel" tabindex="0" role="region" aria-label="Screenshots. Scroll sideways to see more.">
+'''+shot('sculpt-start','The start screen: a hummingbird, a tree and a pink mantis made of glowing points over a night meadow, above choices for a new sculpt.','The start screen')
++shot('sculpt-tree','A huge old tree with twisting roots and thousands of leaves, in the app.','An Elder Tree of two million triangles')
++shot('sculpt-brushes','The blue panther with every brush laid out on the left and her pieces listed on the right.','The brushes, and Coral in 19 pieces')
++shot('sculpt-cloth','A dark blue skirt hanging from the waist of a dress form, next to the cloth settings.','A cotton skirt, pinned at the waist')+'''
+</div>
+<div class="reel-nav"><button type="button" data-reel="prev">Previous</button><button type="button" data-reel="next">Next</button></div>
+</section>
+<section class="split">
+<h2>Support the work</h2>
+<div class="prose"><p>Meadow Sculpt is on its way to the app store. If you like where it is going, please consider supporting it with a purchase there.</p>
+<p><strong>Coming soon.</strong></p></div>
+</section>
+<section class="end">
+<h2>Credits</h2>
+'''+credits([('Concept and direction','Justin Venable')])+'''
+<p>Meadow Sculpt is built on OxyBrush, an open-source sculpting app by The OxyBrush Contributors. <a href="https://github.com/dartsolarpunk/meadow--sculpt#readme">Read more in the repository</a>.</p>
+</section>''',share='share-meadow-sculpt.jpg',salt='Meadow Sculpt on a tablet, with Coral the blue panther on the screen.'),
+
 'studio/index.html':page('/studio/','Studio | DART Meadow Studio','What DART Meadow Studio makes and how it works.','studio','tree','''
 <section class="lead">
 <h1>Studio</h1>
@@ -205,7 +255,7 @@ PAGES={
 <dl>
 <div><dt>Games</dt><dd>Real-time worlds that run in a browser tab, with nothing to install. <a href="/projects/journey-of-the-skyboard/">Journey of the Skyboard</a> is the first, and <a href="/projects/coral/">Coral</a> is the second.</dd></div>
 <div><dt>Film</dt><dd>Animation made in Blender. Our <a href="https://extensions.blender.org/add-ons/frax-jxl-dcp-render/">Frax</a> add-on takes a render all the way to DCP, the file cinemas project.</dd></div>
-<div><dt>Tools</dt><dd>Add-ons we write for Blender and release free. <a href="/projects/">Five are out</a> so far.</dd></div>
+<div><dt>Tools</dt><dd><a href="/projects/meadow-sculpt/">Meadow Sculpt</a>, our 3D sculpting app, and add-ons we write for Blender and release free. <a href="/projects/">Five are out</a> so far.</dd></div>
 <div><dt>Sound</dt><dd>Music and visuals released as <a href="https://drymeadow.com/">Dry Meadow</a>.</dd></div>
 </dl>
 </section>
@@ -238,7 +288,7 @@ PAGES={
 </section>
 <section class="end">
 <h2>Studio credits</h2>
-'''+credits([('Journey of the Skyboard','Design, code, art'),('Coral','Concept and direction'),('Tessera Projection','Author'),('Lead Edge Maze Ash Creator','Author'),('Frax JXL DCP Render','Author'),('Reflex Potentials','Author'),('Arc Edge','Author'),('This list','Will get longer')])+'''
+'''+credits([('Journey of the Skyboard','Design, code, art'),('Coral','Concept and direction'),('Meadow Sculpt','Concept and direction'),('Tessera Projection','Author'),('Lead Edge Maze Ash Creator','Author'),('Frax JXL DCP Render','Author'),('Reflex Potentials','Author'),('Arc Edge','Author'),('This list','Will get longer')])+'''
 </section>'''),
 
 'contact/index.html':page('/contact/','Contact | DART Meadow Studio','Write to DART Meadow Studio.','contact','meadow','''
